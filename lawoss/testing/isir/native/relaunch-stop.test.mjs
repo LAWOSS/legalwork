@@ -222,3 +222,15 @@ test('late navigation after the original window cannot read a receipt or mutate 
   rejectRequest(navigationError());for(let i=0;i<5;i++)await Promise.resolve();
   assert.equal(reads,0);assert.deepEqual(f.cleanupFailures,[]);assert.deepEqual(f.durations,[3000]);
 });
+
+test('stopForRelaunch forwards custom quitWindowMs while defaulting to 3000 ms', async () => {
+  const f = acceptedModel();
+  f.child.exitCode = null;
+  f.requestQuit = () => new Promise(() => {});
+  const pending = stopForRelaunch({ ...f, quitWindowMs: 12_000 });
+  const refused = assert.rejects(pending, { code: 'ISIR_NATIVE_QUIT_UNACKNOWLEDGED' });
+  await Promise.resolve();
+  f.expire();
+  await refused;
+  assert.deepEqual(f.durations, [12_000]);
+});

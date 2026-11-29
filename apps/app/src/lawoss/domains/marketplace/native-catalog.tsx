@@ -22,7 +22,7 @@ import { filterCatalogEntries } from "./catalog-search";
 
 export { RecommendedBundlesPanel } from "./bundles-panel";
 
-type Props = CatalogActions & {
+type Props = Omit<CatalogActions, "previewPlugin"> & {
   workspaceName: string;
   busy: boolean;
   loading: boolean;
@@ -65,7 +65,15 @@ export function NativeCatalog(props: Props) {
     ? globalInstalledIds(marketplace.view, catalog)
     : new Set(catalog.filter(entry => installedPlugin(props, entry)?.scope === "global").map(entry => entry.id));
   const folderPlugins = marketplace.view?.workspace ?? (props.error ? [] : props.plugins.filter(plugin => !plugin.scope));
-  const inFolder = (entry: MarketplaceEntry) => folderPlugins.some(plugin => plugin.pluginId === catalogPluginId(entry));
+  const matchesEntry = (plugin: ImportedPlugin, entry: MarketplaceEntry) => {
+    if (plugin.pluginId === catalogPluginId(entry)) return true;
+    const prov = plugin.provenance;
+    if (prov?.kind !== "github" || !entry.install.path) return false;
+    const repoUrl = `https://github.com/${entry.source.repository}`;
+    if (!prov.location.startsWith(repoUrl)) return false;
+    return prov.directory === entry.install.path || prov.root === entry.install.path;
+  };
+  const inFolder = (entry: MarketplaceEntry) => folderPlugins.some(plugin => matchesEntry(plugin, entry));
   const availableOkf = props.skills?.filter(skill => OKF_SKILLS.includes(skill.name));
   const hasInstall = (entry: MarketplaceEntry) => entry.install.action === "okf"
     ? Boolean(availableOkf?.length) : installedGlobal.has(entry.id) || inFolder(entry);
@@ -147,7 +155,13 @@ function CatalogSection({ id, label, children }: { id: string; label: string; ch
 const OKF_SKILLS = ["novy-spis", "okf-pamat", "usporiadaj-spis", "roztried-spis", "vystup-dokumentu"];
 
 function installedPlugin(props: Pick<Props, "error" | "plugins">, entry: MarketplaceEntry) {
-  return props.error ? undefined : props.plugins.find((plugin) => plugin.pluginId === catalogPluginId(entry));
+  if (props.error) return undefined;
+  return props.plugins.find((plugin) => {
+    if (plugin.pluginId === catalogPluginId(entry)) return true;
+    const prov = plugin.provenance;
+    if (prov?.kind !== "github" || !entry.install.path) return false;
+    return prov.location.startsWith(`https://github.com/${entry.source.repository}`) && (prov.directory === entry.install.path || prov.root === entry.install.path);
+  });
 }
 
 function CatalogCard({ entry, context, installed, installedGlobal, targetPicker }: { targetPicker?: ReactNode; entry: MarketplaceEntry; context: CardContext; installed: boolean; installedGlobal: boolean }) {

@@ -104,3 +104,17 @@ test('native folder transaction reports the real POST status after a successful 
   events.push(actual);
   assert.equal(nativePostResponse(events, 2, url), actual);
 });
+
+test('until aborts immediately on fatal errors without waiting for full timeout', async () => {
+  let calls = 0;
+  const started = Date.now();
+  await assert.rejects(
+    until(() => {
+      calls += 1;
+      throw Object.assign(new Error('Fatal failure'), { fatal: true, code: 'ISIR_NATIVE_PROVISIONING_LOADING_FAILED' });
+    }, 'fatal stop test', 5000),
+    { code: 'ISIR_NATIVE_PROVISIONING_LOADING_FAILED' },
+  );
+  assert.equal(calls, 1);
+  assert.ok(Date.now() - started < 1000);
+});

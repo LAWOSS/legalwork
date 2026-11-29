@@ -1616,3 +1616,16 @@ test("the capture worklet advances both input clocks even when one track has no 
   assert.equal(delivered(mic).length, delivered(system).length);
   assert.deepEqual(delivered(mic), [...new Float32Array(128).fill(.25), ...new Float32Array(128), ...new Float32Array(128).fill(.5)]);
 });
+
+test("deleteRecording rejects traversal and empty ids without deleting parent folder", async t => {
+  const root = await tempDir("lw-rec-guard-");
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const sentinel = path.join(root, "sentinel.txt");
+  await fsp.writeFile(sentinel, "keep");
+  const service = new RecorderService({ userDataDir: root });
+  await fsp.mkdir(service.recordingsDir, { recursive: true });
+  for (const badId of ["", ".", "..", "../escape", "a/b"]) {
+    await assert.rejects(service.deleteRecording(badId), /Invalid recording/);
+  }
+  assert.equal(await fsp.readFile(sentinel, "utf8"), "keep");
+});

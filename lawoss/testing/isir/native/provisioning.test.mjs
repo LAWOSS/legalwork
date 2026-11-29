@@ -58,3 +58,15 @@ test('host-error log projection stays null until the closed capture ran', async 
   assert.equal(createNativeDiagnostics({ enabled: true, ci: true, mode: 'synthetic', outputFile: '/nonexistent/unused.json' }).hostErrors(), null);
   assert.equal(createNativeDiagnostics({ enabled: false }).hostErrors(), null);
 });
+
+test('awaitProvisioningResponse fails fast when Network.loadingFailed occurs on provisioning POST', async () => {
+  const { until } = await import('./cdp.mjs');
+  const events = [
+    { method: 'Network.requestWillBeSent', params: { requestId: 'req-fail', request: { method: 'POST', url: 'http://127.0.0.1:45000/workspace/ws_native_2/lawoss/documents/generation' } } },
+    { method: 'Network.loadingFailed', params: { requestId: 'req-fail', errorText: 'net::ERR_CONNECTION_REFUSED' } },
+  ];
+  await assert.rejects(
+    awaitProvisioningResponse({ until, events: () => events, workspaceId: 'ws_native_2', startedAtMs: 0, log: () => {}, oracleMs: 5000 }),
+    { code: 'ISIR_NATIVE_PROVISIONING_LOADING_FAILED' },
+  );
+});

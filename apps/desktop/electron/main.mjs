@@ -3335,7 +3335,16 @@ ipcMain.on("legalwork:audio:overlay-hide", () => {
 });
 
 registerMigrationIpc({ app, ipcMain });
-const { ensureAutoUpdater } = registerUpdaterIpc({ app, ipcMain, getMainWindow: () => mainWindow, beforeRestart: () => shutdownGuard.confirm("restart") });
+const { ensureAutoUpdater } = registerUpdaterIpc({
+  app,
+  ipcMain,
+  getMainWindow: () => mainWindow,
+  beforeRestart: () => shutdownGuard.confirm("restart"),
+  onBeforeQuitForUpdate: () => {
+    appIsQuitting = true;
+    shutdownApproved = true;
+  },
+});
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();

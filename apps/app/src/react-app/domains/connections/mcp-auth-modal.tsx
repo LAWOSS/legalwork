@@ -138,8 +138,9 @@ export function McpAuthModal(props: McpAuthModalProps) {
           listen: mcpOAuthListen, wait: mcpOAuthWait, cancel: mcpOAuthCancel,
         } : undefined,
         finish: async () => {
-          await client.mcp.connect({ location: { directory }, server: name });
-          const status = (await readMcpStatuses(client, directory))[name];
+          const activeClient = latest.current.client ?? client;
+          await activeClient.mcp.connect({ location: { directory }, server: name });
+          const status = (await readMcpStatuses(activeClient, directory))[name];
           if (status?.status !== "connected") throw new Error(status && "error" in status ? status.error : t("mcp.auth.provider_did_not_finish"));
           return { status: "connected" };
         },

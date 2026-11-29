@@ -37,7 +37,16 @@ export function classifyProvisioningRefusal(raw) {
  */
 export async function awaitProvisioningResponse({ until, events, workspaceId, startedAtMs, log, oracleMs = 240_000, now = Date.now }) {
   try {
-    return await until(() => provisioningExchange(events(), workspaceId).response, 'actual confined VM ready response before inference', oracleMs);
+    return await until(() => {
+      const exchange = provisioningExchange(events(), workspaceId);
+      if (exchange.failed) {
+        throw Object.assign(new Error('Native provisioning POST loading failed'), {
+          fatal: true,
+          code: 'ISIR_NATIVE_PROVISIONING_LOADING_FAILED',
+        });
+      }
+      return exchange.response;
+    }, 'actual confined VM ready response before inference', oracleMs);
   } catch (error) {
     if (error?.code !== 'ISIR_NATIVE_WAIT_EXPIRED') throw error;
     const exchange = provisioningExchange(events(), workspaceId);

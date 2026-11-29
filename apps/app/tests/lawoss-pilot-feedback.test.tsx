@@ -41,10 +41,10 @@ test("sources use individual nested receipts, including errors, without trusting
 test("the Czech register sources retain distinct server identities and outcomes", () => {
   const tool: DynamicToolUIPart = { type: "dynamic-tool", toolName: "execute", toolCallId: "cz", state: "output-available",
     input: {}, output: {}, callProviderMetadata: { opencode: {
-      executedTools: ["cz_ares.lookup", "cz_isir_search", "cz_ares.search"], failedTools: ["cz_adis.lookup"],
+      executedTools: ["cz_ares.lookup", "cz_cnb_rate", "cz_ares.search"], failedTools: ["cz_adis.lookup"],
     } } };
   const html = renderToStaticMarkup(<ToolSources tools={[tool]} />);
-  expect(html).toContain("ARES · ISIR");
+  expect(html).toContain("ARES · ČNB");
   expect(html.match(/ARES/g)).toHaveLength(1);
   expect(html).toContain("ADIS");
 });

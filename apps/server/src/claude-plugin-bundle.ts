@@ -237,9 +237,10 @@ function readPathList(value: unknown): string[] {
   return [];
 }
 
-function normalizeRelative(root: string, path: string): string {
+function normalizeRelative(root: string, path: string): string | null {
   const cleaned = path.replace(/^\.\//, "").replace(/^\/+/, "");
-  if (cleaned.split("/").some((part) => part === "..")) return "";
+  if (cleaned.split("/").some((part) => part === "..")) return null;
+  if (cleaned === "." || cleaned === "") return root;
   return `${root}${cleaned}`;
 }
 
@@ -309,7 +310,7 @@ export async function resolveClaudePluginBundle(input: { url: string; ref?: stri
 
   const collectMarkdown = (declared: string[], defaultDir: string): string[] => {
     const roots = declared.length > 0
-      ? declared.map((entry) => normalizeRelative(root, entry)).filter(Boolean)
+      ? declared.map((entry) => normalizeRelative(root, entry)).filter((entry): entry is string => entry !== null)
       : [`${root}${defaultDir}`];
     const paths = new Set<string>();
     for (const entry of roots) {
@@ -317,9 +318,10 @@ export async function resolveClaudePluginBundle(input: { url: string; ref?: stri
         paths.add(entry);
         continue;
       }
-      const prefix = `${entry.replace(/\/+$/, "")}/`;
+      const normalized = entry.replace(/\/+$/, "");
+      const prefix = normalized ? `${normalized}/` : "";
       for (const candidate of treeByPath.keys()) {
-        if (candidate.startsWith(prefix) && candidate.endsWith(".md")) paths.add(candidate);
+        if ((!prefix || candidate.startsWith(prefix)) && candidate.endsWith(".md")) paths.add(candidate);
       }
     }
     return [...paths].sort();
@@ -328,21 +330,52 @@ export async function resolveClaudePluginBundle(input: { url: string; ref?: stri
   const commandPaths = collectMarkdown(readPathList(manifest.commands), "commands");
   const agentPaths = collectMarkdown(readPathList(manifest.agents), "agents");
 
-  // Skills are directories containing SKILL.md.
-  const skillRoots = readPathList(manifest.skills).map((entry) => normalizeRelative(root, entry)).filter(Boolean);
-  const skillPrefixes = skillRoots.length > 0 ? skillRoots.map((entry) => `${entry.replace(/\/+$/, "")}/`) : [`${root}skills/`];
-  const skillEntrypoints = [...treeByPath.keys()]
-    .filter((path) => skillPrefixes.some((prefix) => path.startsWith(prefix)) && path.endsWith("/SKILL.md"))
-    .sort();
-  const skillExtraFiles = new Map<string, number>();
+  // Skills are directories containing SKILL.md (supports "." / "./" / direct SKILL.md).
+  const declaredSkillRoots = readPathList(manifest.skills)
+    .map((entry) => normalizeRelative(root, entry))
+    .filter((entry): entry is string => entry !== null);
+  const skillEntries = declaredSkillRoots.length > 0 ? declaredSkillRoots : [`${root}skills/`];
+  const skillEntrypointsSet = new Set<string>();
+  for (const entry of skillEntries) {
+    if ((entry === "SKILL.md" || entry.endsWith("/SKILL.md")) && inTree(entry)) {
+      skillEntrypointsSet.add(entry);
+      continue;
+    }
+    const normalized = entry.replace(/\/+$/, "");
+    const prefix = normalized ? `${normalized}/` : "";
+    for (const candidate of treeByPath.keys()) {
+      if ((!prefix || candidate.startsWith(prefix)) && (candidate === "SKILL.md" || candidate.endsWith("/SKILL.md"))) {
+        skillEntrypointsSet.add(candidate);
+      }
+    }
+  }
+  const skillEntrypoints = [...skillEntrypointsSet].sort();
+  const SAFE_SKILL_EXTRA = /(?:\.(?:py|sh|md|json|txt|yaml|yml|js|mjs|cjs|ts)|(?:^|\/)LICENSE)$/i;
+  const skillResources: Array<TreeEntry & { relative: string }> = [];
+  const unsupportedSkillExtras = new Set<string>();
   for (const entrypoint of skillEntrypoints) {
     const skillDir = entrypoint.slice(0, -"SKILL.md".length);
-    const extras = [...treeByPath.keys()].filter((path) => path.startsWith(skillDir) && path !== entrypoint);
-    if (extras.length > 0) skillExtraFiles.set(entrypoint, extras.length);
+    for (const path of treeByPath.keys()) {
+      if ((skillDir ? !path.startsWith(skillDir) : path.includes("/")) || path === entrypoint) continue;
+      if (path.endsWith("/SKILL.md") || path === "SKILL.md") continue;
+      const rel = path.slice(root.length);
+      if (!bundledNode && SAFE_SKILL_EXTRA.test(rel) && !rel.includes("\\") && !rel.split("/").some((part) => !part || part === "." || part === "..")) {
+        const treeEntry = treeByPath.get(path);
+        if (treeEntry) skillResources.push({ ...treeEntry, relative: rel });
+      } else if (!bundledNode) {
+        unsupportedSkillExtras.add(entrypoint.split("/").at(-2) || pluginName);
+      }
+    }
   }
-  if (skillExtraFiles.size > 0) {
+  if (!bundledNode && skillResources.length > 0) {
+    if (skillResources.length > 128) {
+      throw new ApiError(400, "unsupported_plugin_resources", "Plugin contains too many skill resource files (exceeds 128 files)");
+    }
+    assertDeclaredResourceSizes(skillResources, limits);
+  }
+  if (unsupportedSkillExtras.size > 0) {
     warnings.push(
-      `Some skills bundle extra files beyond SKILL.md (${[...skillExtraFiles.keys()].map((path) => path.split("/").at(-2)).join(", ")}). Only SKILL.md is installed for now.`,
+      `Some skills bundle extra files beyond SKILL.md (${[...unsupportedSkillExtras].join(", ")}). Unsupported binary/extra files were skipped.`,
     );
   }
 
@@ -441,9 +474,10 @@ export async function resolveClaudePluginBundle(input: { url: string; ref?: stri
     },
   }));
 
-  if (bundledNode) {
+  const extraResources = bundledNode ? resources : skillResources;
+  if (extraResources.length > 0) {
     // 🟡 LAWOSS #420: strop na súbor a spoločný súčet počas sťahovania; prvé porušenie zruší ostatné sťahovania.
-    const contents = await downloadPluginResources(resources, limits, (entry, options) => fetchGithubText(rawFileUrl(source, ref, entry.path), options));
+    const contents = await downloadPluginResources(extraResources, limits, (entry, options) => fetchGithubText(rawFileUrl(source, ref, entry.path), options));
     memberships.unshift(...contents.map((entry) => ({
       configObjectId: entry.path + ":resource",
       configObject: {

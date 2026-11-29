@@ -130,6 +130,9 @@ export function PluginImportDialog(props: { connectionsOnly?: boolean; store: Pl
   const scope = "global";
   const [acknowledgePartial, setAcknowledgePartial] = useState(false);
   const [repositoryUrl, setRepositoryUrl] = useState("");
+  const [repositoryRef, setRepositoryRef] = useState("");
+  const [packageSearch, setPackageSearch] = useState("");
+  const [installedRoots, setInstalledRoots] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
   const zipInput = useRef<HTMLInputElement>(null);
@@ -189,6 +192,8 @@ export function PluginImportDialog(props: { connectionsOnly?: boolean; store: Pl
   const preview = async (nextSource: PluginImportSource, label: string) => {
     setAcknowledgePartial(false);
     setInstalled(null);
+    setPackageSearch("");
+    setInstalledRoots([]);
     setBusy(true);
     setError(null);
     setPreviews([]);
@@ -202,6 +207,10 @@ export function PluginImportDialog(props: { connectionsOnly?: boolean; store: Pl
       setSource(nextSource);
       setPreviews(items);
       setSelectedRoot(items[0].root);
+      const firstNeedsCheck = Boolean((items[0].connectors?.length || items[0].provenance) && !items[0].validationId);
+      if (items.length > 1 && firstNeedsCheck) {
+        await checkPackage(items[0].root, false, undefined, nextSource, items);
+      }
     } catch (cause) {
       if (mounted.current) { setError(cause instanceof Error ? cause.message : t("extensions.import_failed")); setStep("choose"); }
     } finally { if (mounted.current) setBusy(false); }
@@ -270,13 +279,19 @@ export function PluginImportDialog(props: { connectionsOnly?: boolean; store: Pl
       await props.store.refreshPluginImport(result);
       await props.onImported(result);
       toast.success(t(selected.format === "connectors" ? "extensions.import_connector_success" : "extensions.import_success", { name: pluginImportName(selected) }));
-      props.onClose();
+      if (previews.length > 1) {
+        setInstalledRoots(prev => prev.includes(selected.root) ? prev : [...prev, selected.root]);
+      } else {
+        props.onClose();
+      }
     } catch (cause) { if (mounted.current) setError(cause instanceof Error ? cause.message : t("extensions.import_failed")); }
     finally { if (mounted.current) setInstalling(false); }
   };
 
-  const checkPackage = async (root: string, recheck = false, workflowSkillPaths?: string[]) => {
-    if (!source || choosingWorkflows) return false;
+  const checkPackage = async (root: string, recheck = false, workflowSkillPaths?: string[], sourceOverride?: PluginImportSource, previewsOverride?: PluginImportPreview[]) => {
+    const activeSource = sourceOverride ?? source;
+    const activePreviews = previewsOverride ?? previews;
+    if (!activeSource || choosingWorkflows) return false;
     const setChecking = workflowSkillPaths === undefined ? setBusy : setChoosingWorkflows;
     if (workflowSkillPaths === undefined) setEditingWorkflows(false);
     setSelectedRoot(root);
@@ -284,7 +299,7 @@ export function PluginImportDialog(props: { connectionsOnly?: boolean; store: Pl
     setInstalled(null);
     setError(null);
     try {
-      const checked = await props.store.previewPluginImports({ source, scope, detectFormat: true, ...workflowOptions(previews.find(item => item.root === root)?.provenance), ...(workflowSkillPaths !== undefined ? { convertPluginSkills: true, workflowSkillPaths } : {}), root, recheck });
+      const checked = await props.store.previewPluginImports({ source: activeSource, scope, detectFormat: true, ...workflowOptions(activePreviews.find(item => item.root === root)?.provenance), ...(workflowSkillPaths !== undefined ? { convertPluginSkills: true, workflowSkillPaths } : {}), root, recheck });
       if (!checked.some(item => item.root === root)) throw new Error(t("extensions.import_failed"));
       if (mounted.current) { setPreviews(items => items.map(item => checked.find(result => result.root === item.root) ?? item)); setAcknowledgePartial(false); }
       return true;
@@ -362,9 +377,13 @@ export function PluginImportDialog(props: { connectionsOnly?: boolean; store: Pl
             <span className="text-sm text-muted-foreground">{t("extensions.import_file_source")}</span>
             <div className="flex gap-2"><Button variant="outline" size="sm" onClick={() => void chooseFolder()}><FolderOpen />{t("extensions.import_choose_folder")}</Button><Button variant="outline" size="sm" onClick={() => zipInput.current?.click()}><FileArchive />{t("extensions.import_choose_zip")}</Button></div>
           </div>}
-          {sourceMode === "files" ? null : <div className="flex items-center gap-2"><Input aria-label={t("extensions.import_repository_url")} placeholder="https://github.com/owner/repository" value={repositoryUrl} onChange={event => setRepositoryUrl(event.target.value)} /><Button variant="outline" disabled={!repositoryUrl.trim()} onClick={() => void preview({ provider, url: repositoryUrl.trim() }, repositoryUrl.trim())}>{t("extensions.import_review")}</Button></div>}
+          {sourceMode === "files" ? null : <div className="flex flex-wrap items-center gap-2"><Input className="min-w-48 flex-1" aria-label={t("extensions.import_repository_url")} placeholder="https://github.com/owner/repository" value={repositoryUrl} onChange={event => setRepositoryUrl(event.target.value)} /><Input className="w-36" aria-label="Branch or ref" placeholder="branch (optional)" value={repositoryRef} onChange={event => setRepositoryRef(event.target.value)} /><Button variant="outline" disabled={!repositoryUrl.trim()} onClick={() => void preview({ provider, url: repositoryUrl.trim(), ...(repositoryRef.trim() ? { ref: repositoryRef.trim() } : {}) }, repositoryUrl.trim())}>{t("extensions.import_review")}</Button></div>}
         </> : busy ? <div className="flex min-h-40 flex-col items-center justify-center gap-3 text-center" role="status"><Loader2 className="size-6 animate-spin text-muted-foreground motion-reduce:animate-none" /><p className="font-medium">{t("extensions.import_reading", { name: sourceLabel })}</p><p className="text-sm text-muted-foreground">{t("extensions.import_working")}</p></div> : selected ? <>
-          {previews.length > 1 ? <div className="space-y-2"><p className="text-sm text-muted-foreground">{t("extensions.import_select_package")}</p><div className="flex flex-wrap gap-2">{previews.map(item => <Button key={item.root} size="sm" variant={selectedRoot === item.root ? "secondary" : "outline"} disabled={installing || choosingWorkflows} aria-pressed={selectedRoot === item.root} onClick={() => void checkPackage(item.root)}>{pluginImportName(item)}</Button>)}</div></div> : null}
+          {previews.length > 1 ? (() => {
+            const pkgQuery = packageSearch.trim().toLocaleLowerCase();
+            const visiblePreviews = pkgQuery ? previews.filter(item => [pluginImportName(item), item.name, item.description].some(v => v?.toLocaleLowerCase().includes(pkgQuery))) : previews;
+            return <div className="space-y-2"><p className="text-sm text-muted-foreground">{t("extensions.import_select_package")}</p><Input aria-label={t("extensions.import_select_package")} placeholder={t("extensions.import_search")} value={packageSearch} onChange={event => setPackageSearch(event.target.value)} /><div className="flex max-h-44 flex-wrap gap-2 overflow-y-auto">{visiblePreviews.map(item => <Button key={item.root} size="sm" variant={selectedRoot === item.root ? "secondary" : "outline"} disabled={installing || choosingWorkflows} aria-pressed={selectedRoot === item.root} onClick={() => void checkPackage(item.root)}>{installedRoots.includes(item.root) ? `✓ ${pluginImportName(item)}` : pluginImportName(item)}</Button>)}</div></div>;
+          })() : null}
           <div className="space-y-3">
             <div className="flex items-center gap-3">
               <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-border text-muted-foreground"><ReviewIcon className="size-5" /></div>

@@ -38,6 +38,12 @@ export async function createNativeMcpOAuthDriver(options: {
   const method = integration.methods.find(item => item.type === "oauth");
   if (!method || method.type !== "oauth") throw new Error(t("mcp.auth.provider_did_not_finish"));
   let attempt: IntegrationAttempt | undefined, actualIntegrationID = integrationID, listenerID: string | undefined, oauthState: string | undefined, completed = false;
+  let finishPromise: Promise<{ status: string }> | undefined;
+  const finishOnce = () => {
+    completed = true;
+    finishPromise ??= options.finish();
+    return finishPromise;
+  };
   const identity = () => {
     if (!attempt) throw new Error(t("mcp.auth.provider_did_not_finish"));
     return { integrationID: actualIntegrationID, attemptID: attempt.attemptID };
@@ -46,8 +52,9 @@ export async function createNativeMcpOAuthDriver(options: {
   const wait = async () => {
     while (true) {
       signal.throwIfAborted();
+      if (finishPromise) return finishPromise;
       const status = app ? await app.client.mcpOAuthStatus(app.workspaceID, identity()) : (await client.integration.oauth.status({ ...identity(), location })).data;
-      if (status.status === "complete") { completed = true; return options.finish(); }
+      if (status.status === "complete") return finishOnce();
       if (status.status !== "pending") throw new Error("message" in status ? status.message : t("mcp.auth.provider_did_not_finish"));
       await pause(signal);
     }
@@ -83,7 +90,7 @@ export async function createNativeMcpOAuthDriver(options: {
         if (status.status === "failed") throw new Error(status.message);
         if (status.status !== "complete") return wait();
       } else await client.integration.oauth.complete({ ...identity(), location, code });
-      completed = true; return options.finish();
+      return finishOnce();
     },
     wait,
     dispose: async () => {

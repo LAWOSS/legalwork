@@ -7,6 +7,7 @@ export type CatalogActions = {
   workspaceId: string;
   canInstallPlugin: boolean;
   canInstallSkills: boolean;
+  previewPlugin?: (url: string) => Promise<unknown>;
   installPlugin: (url: string) => Promise<InstallResult>;
   installOkf: () => Promise<InstallResult>;
   refresh: () => Promise<void>;
@@ -63,7 +64,9 @@ export async function installBasePack(entries: readonly MarketplaceEntry[], acti
   const result: BasePackResult = { installed: [], failed: [] };
   for (const entry of entries) {
     try {
-      const outcome = await actions.installPlugin(catalogPluginUrl(entry));
+      const url = catalogPluginUrl(entry);
+      await actions.previewPlugin?.(url);
+      const outcome = await actions.installPlugin(url);
       if (outcome.ok) result.installed.push(entry.id);
       else result.failed.push({ id: entry.id, message: outcome.message });
     } catch (error) {

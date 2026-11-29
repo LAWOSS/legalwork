@@ -7,15 +7,19 @@ const object = (value: unknown): value is Record<string, unknown> => Boolean(val
  * directory. Reading a catalog never executes a command or installs a registry package. */
 export function localMarketplaceEntries(value: unknown): { path: string; entry: Record<string, unknown> }[] {
   if (!object(value) || !Array.isArray(value.plugins)) return [];
-  const pluginRoot = object(value.metadata) && typeof value.metadata.pluginRoot === "string" ? value.metadata.pluginRoot : undefined;
+  const pluginRoot = object(value.metadata) && typeof value.metadata.pluginRoot === "string"
+    ? value.metadata.pluginRoot.replace(/^\.\//, "").replace(/\/+$/, "")
+    : undefined;
   return value.plugins.flatMap(entry => {
     if (!object(entry)) return [];
     const source = entry.source;
     let path = typeof source === "string" ? source : object(source) && source.source === "local" && typeof source.path === "string" ? source.path : undefined;
     if (!path) return [];
     if (pluginRoot && /^[\w.-]+$/.test(path) && path !== "." && path !== "..") path = `${pluginRoot}/${path}`;
-    if (path !== "." && !path.startsWith("./") || path.includes("\\") || path.split("/").includes("..")) return [];
-    return [{ path: posix.normalize(path), entry }];
+    if (!path || path.startsWith("/") || /^[A-Za-z]:/.test(path) || path.includes("\\") || path.includes("\0") || path.split("/").includes("..")) return [];
+    const normalized = posix.normalize(path).replace(/\/+$/, "") || ".";
+    if (normalized === ".." || normalized.startsWith("../")) return [];
+    return [{ path: normalized, entry }];
   });
 }
 
@@ -23,8 +27,8 @@ export function marketplaceManifest(manifest: Record<string, unknown>, entry: Re
   if (!entry) return manifest;
   if (!hasManifest) return entry;
   const result = { ...manifest };
-  for (const field of ["displayName", "description", "author", "homepage", "repository", "license", "keywords"]) if (entry[field] !== undefined) result[field] = entry[field];
-  for (const field of ["commands", "agents", "skills", "hooks", "outputStyles", "themes"]) {
+  for (const field of ["displayName", "description", "author", "homepage", "repository", "license", "keywords", "i18n"]) if (entry[field] !== undefined) result[field] = entry[field];
+  for (const field of ["commands", "agents", "skills", "hooks", "outputStyles", "themes", "mcpServers", "lspServers"]) {
     if (entry[field] === undefined) continue;
     if (entry.strict === false) throw new ApiError(400, "invalid_plugin_import", `Plugin ${String(entry.name)} has conflicting manifests. Remove the marketplace component overrides or enable strict mode.`);
     const current = result[field];

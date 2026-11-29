@@ -56,7 +56,7 @@ describe("LAWOSS Marketplace: katalóg z marketplace, nie z kódu appky", () => 
   test("balíky SK základ a CZ základ z marketplace, CZ predbežne", () => {
     expect(sk.plugins).toEqual(["slovlex", "orsr", "judikaty", "kalkulacky", "ruz", "rpo"]);
     const cz = recommendedBundles().find((bundle) => bundle.id === "cz-zaklad")!;
-    expect(cz.plugins).toEqual(["esbirka", "judikatura-cz", "lhuty-kalkulacky-cz", "katastr-cz", "cz-agents", "eurlex-celex"]);
+    expect(cz.plugins).toEqual(["esbirka", "judikatura-cz", "isir-cz", "lhuty-kalkulacky-cz", "cz-agents", "eurlex-celex"]);
     expect(cz.provisional).toBe(true);
     expect(officeBundles("sk").map((bundle) => bundle.id)).toEqual(["sk-zaklad"]);
     expect(officeBundles("cz").map((bundle) => bundle.id)).toEqual(["cz-zaklad"]);

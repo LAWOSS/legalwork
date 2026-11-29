@@ -270,8 +270,10 @@ function planPluginFiles(files: PackageFiles, root: string, target: { provider: 
   const { portable, legacyPath, base, manifest } = packageManifest(files, target.provider, warnings, target.marketplaceEntry);
   const name = str(base.name) ?? str(manifest.name) ?? (files.has("SKILL.md") ? str(parseFrontmatter(textFile(files, "SKILL.md")).data.name) : null) ?? basename(root || target.path || "imported-plugin");
   const presentation = record(manifest.interface) ? manifest.interface : {};
-  const displayName = str(presentation.displayName) ?? str(manifest.displayName) ?? undefined;
-  const description = str(presentation.shortDescription) ?? str(base.description) ?? str(manifest.description);
+  const i18n = record(manifest.i18n) ? manifest.i18n : {};
+  const localized = record(i18n.cs) ? i18n.cs : record(i18n.sk) ? i18n.sk : record(i18n.en) ? i18n.en : {};
+  const displayName = str(presentation.displayName) ?? str(localized.displayName) ?? str(manifest.displayName) ?? undefined;
+  const description = str(presentation.shortDescription) ?? str(localized.description) ?? str(base.description) ?? str(manifest.description);
   const sourceIdentity = target.origin ? createHash("sha256").update(JSON.stringify([target.origin.kind, target.origin.location, target.origin.directory, root, target.connector, target.origin.convertPluginSkills ? undefined : target.origin.asWorkflow])).digest("hex").slice(0, 16) : undefined;
   const id = target.id ?? `import:${target.provider}:${name}:${sourceIdentity ? `${sourceIdentity}:` : ""}${target.scope}`;
   const namespace = pluginNamespace(name, id);
@@ -474,7 +476,12 @@ export async function resolvePluginImports(request: PluginImportRequest, workspa
     const files: PackageFiles = new Map(Object.entries(bundle.files).map(([path, text]) => [path, { path, bytes: Buffer.from(text), mode: 0o600 }]));
     return [planPackage(files, "", request, workspaceRoot, bundle.warnings)];
   }
-  const marketplaces = new Map<string, { entry: Record<string, unknown>; provider: PluginImportProvider }>();
+  const marketplaces = new Map<string, Array<{ entry: Record<string, unknown>; provider: PluginImportProvider }>>();
+  const pushMarketplace = (root: string, item: { entry: Record<string, unknown>; provider: PluginImportProvider }) => {
+    const list = marketplaces.get(root) ?? [];
+    list.push(item);
+    marketplaces.set(root, list);
+  };
   if ("path" in request.source && request.source.marketplace) {
     const catalogPath = resolve(request.source.marketplace).replace(/\\/g, "/");
     const suffix = catalogPath.endsWith("/.agents/plugins/marketplace.json") ? ".agents/plugins/marketplace.json" : catalogPath.endsWith("/.claude-plugin/marketplace.json") ? ".claude-plugin/marketplace.json" : null;
@@ -490,7 +497,7 @@ export async function resolvePluginImports(request: PluginImportRequest, workspa
     try { catalog = JSON.parse(await readFile(catalogPath, "utf8")); } catch { fail("The local marketplace cannot be read. Correct its JSON and scan again."); }
     const selected = localMarketplaceEntries(catalog).find(source => resolve(catalogRoot, source.path) === sourcePath);
     if (!selected) fail("This plugin is no longer listed in its marketplace. Scan again or choose its folder.");
-    marketplaces.set("", { entry: selected.entry, provider: suffix.startsWith(".agents") ? "chatgpt" : request.source.provider });
+    pushMarketplace("", { entry: selected.entry, provider: suffix.startsWith(".agents") ? "chatgpt" : request.source.provider });
   }
   const remote = "url" in request.source ? await githubPluginSource(request.source.url, request.source.ref, request.source.directory) : undefined;
   const localRequest = "path" in request.source && request.source.marketplace ? { ...request, source: { ...request.source, path: await realpath(request.source.path) } } : request;
@@ -518,7 +525,7 @@ export async function resolvePluginImports(request: PluginImportRequest, workspa
     const base = path.slice(0, -suffix.length);
     for (const { path: sourcePath, entry } of localMarketplaceEntries(jsonFile(files, path))) {
       const root = posix.join(base, sourcePath).replace(/^\.$/, "");
-      if ([...files.keys()].some(file => !root || file.startsWith(`${root}/`))) marketplaces.set(root, { entry, provider: suffix.startsWith(".agents") ? "chatgpt" : request.source.provider });
+      if ([...files.keys()].some(file => !root || file.startsWith(`${root}/`))) pushMarketplace(root, { entry, provider: suffix.startsWith(".agents") ? "chatgpt" : request.source.provider });
     }
   }
   const roots = marketplaces.size || hasMarketplace ? [...marketplaces.keys()] : packageRoots(files, request.source.provider, detectFormat);
@@ -527,23 +534,25 @@ export async function resolvePluginImports(request: PluginImportRequest, workspa
   if ("path" in request.source && request.source.connector?.pluginRoot !== undefined) {
     const root = request.source.connector.pluginRoot;
     if (!roots.includes(root) || request.root !== undefined && request.root !== root) fail("Selected plugin connector root was not found.");
-    const selectedFiles = bundledConnectorFiles(subFiles(files, root), request, marketplaces.get(root)?.entry);
+    const selectedFiles = bundledConnectorFiles(subFiles(files, root), request, marketplaces.get(root)?.[0]?.entry);
     return [planPackage(selectedFiles, root, request, workspaceRoot)];
   }
   if (request.root !== undefined && !roots.includes(request.root)) fail("Selected plugin root was not found.");
-  return roots.filter(root => request.root === undefined || root === request.root).map(root => {
+  return roots.filter(root => request.root === undefined || root === request.root).flatMap(root => {
     const selected = subFiles(files, root);
-    const marketplace = marketplaces.get(root);
-    const provider = detectFormat ? selected.has(".codex-plugin/plugin.json") || selected.has("plugin.json") ? "chatgpt" : selected.has(".claude-plugin/plugin.json") ? "claude" : marketplace?.provider ?? request.source.provider : request.source.provider;
-    // The workflow chooser converts only plain skill packages. Keep the older
-    // explicit conversion contract for saved imports and their updates.
-    const plugin = Boolean(marketplace || ["plugin.json", ".codex-plugin/plugin.json", ".claude-plugin/plugin.json"].some(path => selected.has(path)));
-    const workflowSkillPaths = request.workflowSkillPaths === undefined ? undefined : [...new Set(request.workflowSkillPaths.map(safePath))].sort();
-    const convertPluginSkills = plugin && (request.convertPluginSkills === true || workflowSkillPaths !== undefined);
-    const asWorkflow = workflowSkillPaths !== undefined ? workflowSkillPaths.length > 0 : convertPluginSkills || request.asWorkflow && (!request.workflowSkillsOnly || !plugin);
-    return remote
-      ? planPluginFiles(selected, root, { provider, scope: request.scope, asWorkflow, marketplaceEntry: marketplace?.entry, origin: { provider, kind: "github", location: remote.location, ref: remote.ref, directory: remote.directory, revision: remote.revision, ...(asWorkflow ? { asWorkflow: true } : {}), ...(convertPluginSkills ? { convertPluginSkills: true } : {}), ...(workflowSkillPaths !== undefined ? { workflowSkillPaths } : {}) } }, workspaceRoot)
-      : planPackage(selected, root, { ...request, asWorkflow, convertPluginSkills, workflowSkillPaths, source: { ...request.source, provider } }, workspaceRoot, [], marketplace?.entry);
+    const entries = marketplaces.get(root) ?? [undefined];
+    return entries.map(marketplace => {
+      const provider = detectFormat ? selected.has(".codex-plugin/plugin.json") || selected.has("plugin.json") ? "chatgpt" : selected.has(".claude-plugin/plugin.json") ? "claude" : marketplace?.provider ?? request.source.provider : request.source.provider;
+      // The workflow chooser converts only plain skill packages. Keep the older
+      // explicit conversion contract for saved imports and their updates.
+      const plugin = Boolean(marketplace || ["plugin.json", ".codex-plugin/plugin.json", ".claude-plugin/plugin.json"].some(path => selected.has(path)));
+      const workflowSkillPaths = request.workflowSkillPaths === undefined ? undefined : [...new Set(request.workflowSkillPaths.map(safePath))].sort();
+      const convertPluginSkills = plugin && (request.convertPluginSkills === true || workflowSkillPaths !== undefined);
+      const asWorkflow = workflowSkillPaths !== undefined ? workflowSkillPaths.length > 0 : convertPluginSkills || request.asWorkflow && (!request.workflowSkillsOnly || !plugin);
+      return remote
+        ? planPluginFiles(selected, root, { provider, scope: request.scope, asWorkflow, marketplaceEntry: marketplace?.entry, origin: { provider, kind: "github", location: remote.location, ref: remote.ref, directory: remote.directory, revision: remote.revision, ...(asWorkflow ? { asWorkflow: true } : {}), ...(convertPluginSkills ? { convertPluginSkills: true } : {}), ...(workflowSkillPaths !== undefined ? { workflowSkillPaths } : {}) } }, workspaceRoot)
+        : planPackage(selected, root, { ...request, asWorkflow, convertPluginSkills, workflowSkillPaths, source: { ...request.source, provider } }, workspaceRoot, [], marketplace?.entry);
+    });
   });
 }
 

@@ -199,7 +199,8 @@ export function LegacyInstallsPanel({ api, workspaceId, workspaceName, plugins, 
   const catalog = getMarketplaceCatalog(locale);
   const urlOf = (plugin: ImportedPlugin) => {
     const entry = catalog.find((item) => item.install.action === "plugin" && catalogPluginId(item) === plugin.pluginId);
-    return entry ? catalogPluginUrl(entry) : null;
+    if (!entry) return null;
+    try { return catalogPluginUrl(entry); } catch { return null; }
   };
   const move = async (plugin: ImportedPlugin, resolutions: Resolutions = {}): Promise<void> => {
     const url = urlOf(plugin);
