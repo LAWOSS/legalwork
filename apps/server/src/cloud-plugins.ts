@@ -874,6 +874,9 @@ export async function installCloudPlugin(input: {
     return name ? [name] : [];
   });
   await removePluginMcps(input.serverConfig, input.workspaceId, removedMcpNames);
+  if (input.global && input.workspaceId !== GLOBAL_MCP_ID) {
+    await removePluginMcps(input.serverConfig, GLOBAL_MCP_ID, removedMcpNames);
+  }
 
   const imported: CloudImportedPlugin = {
     ...(input.resolved.plugin.provenance ? { provenance: input.resolved.plugin.provenance } : {}),

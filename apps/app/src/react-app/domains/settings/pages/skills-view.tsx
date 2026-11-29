@@ -125,7 +125,7 @@ export type GithubSkillItem = { dir: string; name: string; description: string }
 
 export type SkillsExtensionsStore = SkillResourcesStore & SkillPackagesStore & {
   /** A GitHub repo that is a package (skills, connectors and commands together): what it would bring, and importing it. */
-  previewClaudePlugin: (url: string) => Promise<LegalworkClaudePluginPreview>;
+  previewClaudePlugin: (url: string, ref?: string) => Promise<LegalworkClaudePluginPreview>;
   installClaudePlugin: (url: string, acknowledgePartial?: boolean) => Promise<{ ok: boolean; message: string }>;
   /** A file of one of the firm's skills or workflows, to read (they cannot be changed here). */
   readFirmSkill: (name: string, path?: string) => Promise<FirmHubSkillFile>;
@@ -1623,7 +1623,7 @@ export function ImportSkillsButton(props: {
       const [result, preview] = await Promise.all([
         extensions.scanGithubSkills(trimmed, sourceRef.trim() || undefined),
         // Not a package: the repo just has skill folders, if any.
-        offerPackages ? extensions.previewClaudePlugin(trimmed).catch(() => null) : Promise.resolve(null),
+        offerPackages ? extensions.previewClaudePlugin(trimmed, sourceRef.trim() || undefined).catch(() => null) : Promise.resolve(null),
       ]);
       setRef(result.ref);
       setScanned(result.skills);
@@ -1773,6 +1773,7 @@ export function ImportSkillsButton(props: {
                   disabled={scanning || importing}
                   onChange={(event) => {
                     setUrl(event.currentTarget.value);
+                    setRef("");
                     setScanned(null);
                     setSelected(new Set());
                   }}

@@ -170,3 +170,29 @@ test("reports a GitHub it cannot reach, with the reason", async () => {
     warn.mockRestore();
   }
 });
+
+test("installGithubSkills installs from explicit /tree/<branch> rather than default branch", async () => {
+  const urls: string[] = [];
+  const fakeGithub = async (input: string | URL | Request) => {
+    const url = String(input);
+    urls.push(url);
+    if (url.endsWith("/git/trees/custom%2Ffeature-branch?recursive=1")) {
+      return Response.json({ tree: [{ type: "blob", mode: "100644", path: `${DIR}/SKILL.md` }] });
+    }
+    if (url.endsWith(`/custom/feature-branch/${DIR}/SKILL.md`)) {
+      return new Response(SKILL_MD);
+    }
+    return new Response("not found", { status: 404 });
+  };
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(fakeGithub, { preconnect: fetch.preconnect }));
+  try {
+    const url = `https://github.com/lawve-ai/awesome-legal-skills/tree/custom/feature-branch/${DIR}`;
+    const result = await installGithubSkills({ url, paths: [DIR] });
+    expect(result.failed).toEqual([]);
+    expect(result.skills).toHaveLength(1);
+    expect(urls.some((u) => u.includes("/git/trees/custom%2Ffeature-branch?recursive=1"))).toBe(true);
+    expect(urls.some((u) => u.includes(`/custom/feature-branch/${DIR}/SKILL.md`))).toBe(true);
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});

@@ -194,6 +194,16 @@ async function isInitializeResponse(response: Response): Promise<boolean> {
   let text = "";
   let bytes = 0;
   const valid = (value: unknown) => isRecord(value) && value.jsonrpc === "2.0" && value.id === 1 && isRecord(value.result) && typeof value.result.protocolVersion === "string" && isRecord(value.result.serverInfo);
+  const checkSse = (buffer: string, completeOnly: boolean) => {
+    const events = buffer.split(/\r?\n\r?\n/);
+    for (const event of completeOnly ? events.slice(0, -1) : events) {
+      const data = event.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart()).join("\n");
+      if (!data) continue;
+      try { if (valid(JSON.parse(data))) return true; } catch { /* Wait for a complete initialize event. */ }
+    }
+    return false;
+  };
+  const isSse = contentType(response).includes("text/event-stream");
   try {
     while (bytes <= 65536) {
       const chunk = await reader.read();
@@ -201,16 +211,15 @@ async function isInitializeResponse(response: Response): Promise<boolean> {
       bytes += chunk.value.length;
       if (bytes > 65536) return false;
       text += decoder.decode(chunk.value, { stream: true });
-      if (contentType(response).includes("text/event-stream")) {
-        for (const event of text.split(/\r?\n\r?\n/).slice(0, -1)) {
-          const data = event.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart()).join("\n");
-          try { if (valid(JSON.parse(data))) return true; } catch { /* Wait for a complete initialize event. */ }
-        }
+      if (isSse) {
+        if (checkSse(text, true)) return true;
       } else {
         try { if (valid(JSON.parse(text))) return true; } catch { /* A later chunk may complete the JSON. */ }
       }
     }
-    return false;
+    text += decoder.decode();
+    if (isSse) return checkSse(text, false);
+    try { return valid(JSON.parse(text)); } catch { return false; }
   } finally { await reader.cancel().catch(() => undefined); }
 }
 

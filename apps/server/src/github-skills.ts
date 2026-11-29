@@ -110,7 +110,7 @@ const treeKey = (source: ClaudePluginSource, ref: string) => `${source.owner}/${
 function scannedTree(source: ClaudePluginSource, ref: string, skillDirs: string[]): TreeBlob[] | null {
   if (!lastScan || lastScan.key !== treeKey(source, ref) || Date.now() - lastScan.at > SCAN_REUSE_MS) return null;
   const { tree } = lastScan;
-  return skillDirs.every((dir) => tree.some((entry) => entry.path === `${dir}/SKILL.md`)) ? tree : null;
+  return skillDirs.every((dir) => tree.some((entry) => entry.path === (dir ? `${dir}/SKILL.md` : "SKILL.md"))) ? tree : null;
 }
 
 async function fetchRepoTree(source: ClaudePluginSource, ref: string, signal?: AbortSignal): Promise<TreeBlob[]> {
@@ -145,7 +145,17 @@ async function resolveRefAndTree(
 ): Promise<{ ref: string; dir: string | null; tree: TreeBlob[] }> {
   const candidates: Array<{ ref: string; dir: string | null }> = [];
   if (explicitRef?.trim()) {
-    candidates.push({ ref: explicitRef.trim(), dir: source.dir });
+    const trimmedRef = explicitRef.trim();
+    let dir = source.dir;
+    if (source.treeSegments) {
+      const joined = source.treeSegments.join("/");
+      dir = joined === trimmedRef
+        ? null
+        : joined.startsWith(`${trimmedRef}/`)
+          ? joined.slice(trimmedRef.length + 1)
+          : source.dir;
+    }
+    candidates.push({ ref: trimmedRef, dir });
   } else if (source.treeSegments && source.treeSegments.length > 0) {
     for (let index = 1; index <= source.treeSegments.length; index += 1) {
       candidates.push({
@@ -234,14 +244,18 @@ export async function scanGithubSkills(input: {
   lastScan = { key: treeKey(source, ref), tree, at: Date.now() };
   const prefix = dir ? `${dir.replace(/\/+$/, "")}/` : "";
   const skillMdPaths = tree
-    .filter((entry) => entry.path.endsWith(SKILL_MD_SUFFIX) && entry.path.startsWith(prefix))
+    .filter((entry) => (
+      prefix
+        ? (entry.path === `${prefix}SKILL.md` || (entry.path.endsWith(SKILL_MD_SUFFIX) && entry.path.startsWith(prefix)))
+        : (entry.path === "SKILL.md" || entry.path.endsWith(SKILL_MD_SUFFIX))
+    ))
     .map((entry) => entry.path);
   if (!skillMdPaths.length) return { ref, skills: [] };
 
   const unreadable: string[] = [];
   const skills = await mapWithConcurrency(skillMdPaths, 8, async (path): Promise<GithubSkillItem> => {
-    const skillDir = path.slice(0, -SKILL_MD_SUFFIX.length);
-    const folder = skillDir.split("/").filter(Boolean).pop() ?? skillDir;
+    const skillDir = path === "SKILL.md" ? "." : path.slice(0, -SKILL_MD_SUFFIX.length);
+    const folder = skillDir === "." ? source.repo : (skillDir.split("/").filter(Boolean).pop() ?? skillDir);
     try {
       const md = await ghText(rawUrl(source, ref, path), input.signal);
       const { data, body } = parseFrontmatter(md);
@@ -272,9 +286,15 @@ export async function installGithubSkills(input: {
   signal?: AbortSignal;
 }): Promise<InstallGithubResult> {
   const source = parseClaudePluginSource(input.url);
-  const ref = input.ref?.trim() || (await resolveDefaultBranch(source, input.signal));
-  const skillDirs = input.paths.map((path) => path.replace(/^\/+|\/+$/g, ""));
-  const tree = scannedTree(source, ref, skillDirs) ?? (await fetchRepoTree(source, ref, input.signal));
+  const cleanedDirs = input.paths
+    .map((raw) => raw.replace(/^\/+|\/+$/g, ""))
+    .filter(Boolean)
+    .map((dir) => (dir === "." ? "" : dir));
+  const explicitRef = input.ref?.trim();
+  const cachedTree = explicitRef ? scannedTree(source, explicitRef, cleanedDirs) : null;
+  const { ref, tree } = cachedTree
+    ? { ref: explicitRef!, tree: cachedTree }
+    : await resolveRefAndTree(source, explicitRef, input.signal);
 
   const skills: ResolvedGithubSkill[] = [];
   const failed: InstallGithubResult["failed"] = [];
@@ -282,19 +302,20 @@ export async function installGithubSkills(input: {
   for (const rawDir of input.paths) {
     throwIfCancelled(input.signal);
     try {
-      const skillDir = rawDir.replace(/^\/+|\/+$/g, "");
-      if (!skillDir) {
+      const cleaned = rawDir.replace(/^\/+|\/+$/g, "");
+      const skillDir = cleaned === "." ? "" : cleaned;
+      if (!cleaned) {
         failed.push({ path: rawDir, error: "Empty path" });
         continue;
       }
-      const skillMdPath = `${skillDir}/SKILL.md`;
+      const skillMdPath = skillDir ? `${skillDir}/SKILL.md` : "SKILL.md";
       if (!tree.some((entry) => entry.path === skillMdPath)) {
         failed.push({ path: rawDir, error: "No SKILL.md in that folder" });
         continue;
       }
-      const finalName = deriveSkillName(skillDir, Boolean(input.asWorkflow));
-      const prefix = `${skillDir}/`;
-      const blobs = tree.filter((entry) => entry.path.startsWith(prefix));
+      const finalName = deriveSkillName(skillDir || source.repo, Boolean(input.asWorkflow));
+      const prefix = skillDir ? `${skillDir}/` : "";
+      const blobs = tree.filter((entry) => prefix ? entry.path.startsWith(prefix) : entry.path === "SKILL.md");
       const files = await mapWithConcurrency(blobs, 6, async (blob): Promise<ResolvedGithubSkillFile> => {
         const rel = blob.path.slice(prefix.length);
         const executable = blob.mode === "100755";

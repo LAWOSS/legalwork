@@ -4,7 +4,7 @@ export async function until(read, description, timeout = 30_000) {
   const end = Date.now() + timeout;
   let last;
   while (Date.now() < end) {
-    try { last = await read(); if (last) return last; } catch (e) { last = e; }
+    try { last = await read(); if (last) return last; } catch (e) { if (e?.fatal || e?.code === "NATIVE_SYNTHETIC_REVIEW_REFUSED") throw e; last = e; }
     await setTimeout(100);
   }
   throw Object.assign(new Error(`Timed out: ${description}; last=${String(last)}`), { code: "ISIR_NATIVE_WAIT_EXPIRED" });
@@ -32,6 +32,13 @@ export async function connectRenderer(url, request = fetch, observeEvent) {
   let next = 0;
   const pending = new Map();
   const events = [];
+  ws.addEventListener("close", () => {
+    for (const item of pending.values()) {
+      clearTimeout(item.timer);
+      item.reject(new Error("CDP closed"));
+    }
+    pending.clear();
+  });
   ws.addEventListener("message", event => {
     const value = JSON.parse(String(event.data));
     if (!value.id) { events.push(value); observeEvent?.(value); return; }

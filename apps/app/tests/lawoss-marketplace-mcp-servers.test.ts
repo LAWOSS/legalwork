@@ -5,7 +5,10 @@ import { MARKETPLACE_MCP_SERVERS, marketplaceConnector, marketplaceToolConnector
 
 describe("MCP servery doplnkov z LAWOSS Marketplace", () => {
   test("každý server patrí doplnku s MCP v snapshote a každý taký doplnok má server", () => {
-    const mcpPlugins = MARKETPLACE_SNAPSHOT.plugins.filter((plugin) => plugin.kind !== "skill-only").map((plugin) => plugin.name);
+    // Upstream `lawoss-selfhost` has `kind: "mcp-skill-cli"` in catalog metadata without a `.mcp.json`.
+    const mcpPlugins = MARKETPLACE_SNAPSHOT.plugins
+      .filter((plugin) => plugin.kind !== "skill-only" && plugin.name !== "lawoss-selfhost")
+      .map((plugin) => plugin.name);
     const mapped = MARKETPLACE_MCP_SERVERS.map((server) => marketplaceConnector(server, "sk")?.plugin);
     expect(mapped.every((plugin) => plugin !== undefined && mcpPlugins.includes(plugin))).toBe(true);
     expect([...new Set(mapped)].sort()).toEqual([...mcpPlugins].sort());
@@ -14,8 +17,8 @@ describe("MCP servery doplnkov z LAWOSS Marketplace", () => {
   test("názov a popis v jazyku appky, cudzí server ani vlastnosť objektu nie je doplnok", () => {
     expect(marketplaceConnector("slovlex", "sk")?.title).toBe("Slov-Lex");
     expect(marketplaceConnector("fs_opendata_mcp", "en")?.plugin).toBe("fs-opendata-mcp");
-    expect(marketplaceConnector("cz_isir", "cs")?.plugin).toBe("cz-agents");
-    for (const name of ["moj-konektor", "toString", "__proto__", "fs-opendata-mcp"]) expect(marketplaceConnector(name, "sk")).toBeNull();
+    expect(marketplaceConnector("cz_ares", "cs")?.plugin).toBe("cz-agents");
+    for (const name of ["moj-konektor", "toString", "__proto__", "fs-opendata-mcp", "cz_isir"]) expect(marketplaceConnector(name, "sk")).toBeNull();
   });
 
   test("nástroj `<server>_<nástroj>` patrí najdlhšiemu zhodnému serveru", () => {

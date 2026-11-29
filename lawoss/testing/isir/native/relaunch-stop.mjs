@@ -5,14 +5,14 @@ const exited = child => child.exitCode !== null || child.signalCode !== null;
 
 // One additional user-style quit window, not a reset of any strict stop phase.
 // POSIX acknowledgement/leader exit are observations; owned stop still gates movement.
-async function requestOrdinaryQuit({requestQuit,readQuitAcceptance,cleanupFailures,child,setTimer,clearTimer}) {
+async function requestOrdinaryQuit({requestQuit,readQuitAcceptance,cleanupFailures,child,setTimer,clearTimer,quitWindowMs=3000}) {
   let timer,onExit,active=true;
   const exit=new Promise(resolve=>{
     onExit=resolve;
     child.once('exit',onExit);
     if(exited(child))resolve();
   });
-  const deadline=new Promise(resolve=>{timer=setTimer(resolve,3000);});
+  const deadline=new Promise(resolve=>{timer=setTimer(resolve,quitWindowMs);});
   try {
     const accepted=Promise.resolve().then(requestQuit).then(()=>{
       if (!active) return;
@@ -37,12 +37,12 @@ async function requestOrdinaryQuit({requestQuit,readQuitAcceptance,cleanupFailur
 
 // The native driver's relaunch boundary. POSIX stop verifies group closure;
 // Windows retains its preexisting stop contract without inducing leader exit.
-export async function stopForRelaunch({requestQuit,readQuitAcceptance,closeCdp,child,stop,cleanupFailures=[],platform=process.platform,setTimer=setTimeout,clearTimer=clearTimeout}) {
+export async function stopForRelaunch({requestQuit,readQuitAcceptance,closeCdp,child,stop,cleanupFailures=[],platform=process.platform,setTimer=setTimeout,clearTimer=clearTimeout,quitWindowMs=3000}) {
   let primary;
   // Windows must not induce the exited-leader early return in its existing
   // stop contract. Skip only quit; both platforms retain independent cleanup.
   if(platform!=='win32') {
-    try {await requestOrdinaryQuit({requestQuit,readQuitAcceptance,cleanupFailures,child,setTimer,clearTimer});}
+    try {await requestOrdinaryQuit({requestQuit,readQuitAcceptance,cleanupFailures,child,setTimer,clearTimer,quitWindowMs});}
     catch(error){primary=error;}
   }
   const result=await settleCleanup(primary,[closeCdp,()=>stop(child)]);

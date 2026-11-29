@@ -25,7 +25,6 @@ const SERVER_PLUGINS: Readonly<Record<string, string>> = {
   cz_ares: "cz-agents",
   cz_cnb: "cz-agents",
   cz_sanctions: "cz-agents",
-  cz_isir: "cz-agents",
   cz_adis: "cz-agents",
   cz_dd: "cz-agents",
   cz_realestate: "cz-agents",
@@ -33,7 +32,7 @@ const SERVER_PLUGINS: Readonly<Record<string, string>> = {
 };
 
 const REGISTER_NAMES: Readonly<Record<string, string>> = {
-  cz_ares: "ARES", cz_cnb: "ČNB", cz_adis: "ADIS", cz_isir: "ISIR",
+  cz_ares: "ARES", cz_cnb: "ČNB", cz_adis: "ADIS",
   cz_sanctions: "CZ Sanctions", cz_dd: "CZ Due Diligence",
   cz_realestate: "CZ Real Estate", "cz_eu-registry": "EU Registry",
 };

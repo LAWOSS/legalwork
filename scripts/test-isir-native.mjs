@@ -85,7 +85,11 @@ const children = [];
 let protectedApprovals;
 const approvalScopes = new Map();
 const approvalReceipts = [];
-const until = (read, description, timeout) => nativeUntil(async () => {protectedApprovals?.check(); return read();}, description, timeout);
+const until = (read, description, timeout) => nativeUntil(async () => {
+  try { protectedApprovals?.check(); }
+  catch (error) { throw Object.assign(error instanceof Error ? error : new Error(String(error)), { fatal: true }); }
+  return read();
+}, description, timeout);
 let boundaryProbe;
 let recoveryVerificationStart;
 let recoveryRendererExpected;
@@ -96,10 +100,13 @@ const port = async () => { const server = net.createServer(); await new Promise(
 const cdpPort = await port(), uiPort = await port();
 const osKeys=['PATH','Path','SystemRoot','WINDIR','COMSPEC','PATHEXT','TEMP','TMP','TMPDIR','DISPLAY','WAYLAND_DISPLAY','XAUTHORITY','LANG','LC_ALL','LC_CTYPE','TERM','NUMBER_OF_PROCESSORS','PROCESSOR_ARCHITECTURE','DBUS_SESSION_BUS_ADDRESS'];
 const env = Object.fromEntries(osKeys.flatMap(key=>process.env[key]===undefined?[]:[[key,process.env[key]]]));
+const basePathEnv = process.env.PATH ?? process.env.Path ?? "";
+const nextPathEnv = basePathEnv ? `${path.dirname(engine)}${path.delimiter}${basePathEnv}` : path.dirname(engine);
 Object.assign(env, {
   HOME: path.join(root, "home"), USERPROFILE: path.join(root, "home"), APPDATA:path.join(root,"appdata"), LOCALAPPDATA:path.join(root,"localappdata"),
   XDG_CONFIG_HOME: path.join(root, "xdg/config"), XDG_DATA_HOME: path.join(root, "xdg/data"), XDG_CACHE_HOME: path.join(root, "xdg/cache"), XDG_STATE_HOME: path.join(root, "xdg/state"),
-  PATH: `${path.dirname(engine)}${path.delimiter}${process.env.PATH}`,
+  PATH: nextPathEnv,
+  ...(process.platform === "win32" ? { Path: nextPathEnv } : {}),
   LEGALWORK_DEV_MODE: "1", LEGALWORK_ELECTRON_USERDATA: profile,
   LEGALWORK_ELECTRON_APP_NAME: "LAWOSS ISIR Native Test", LEGALWORK_ELECTRON_APP_IDENTIFIER: "org.lawoss.isir-native-test",
   LEGALWORK_DATA_DIR: path.join(root, "runtime"), LEGALWORK_SERVER_CONFIG: path.join(root, "runtime/server.json"),
@@ -152,7 +159,7 @@ const cleanup = () => cleanupPromise ??= (async () => {
         await stopForRelaunch({
           requestQuit: () => cdp.evaluate("window.__LEGALWORK_ELECTRON__.invokeDesktop('isirNativeQuit')"),
           readQuitAcceptance: () => readNativeQuitAcceptance(appChild.isirNativeQuitAcceptance),
-          closeCdp: () => cdp.close(), child: appChild, stop,
+          closeCdp: () => cdp.close(), child: appChild, stop, quitWindowMs: 12_000,
         });
       } else {
         cdp?.close();
@@ -185,8 +192,8 @@ const cleanup = () => cleanupPromise ??= (async () => {
   console.log(`Owned native cleanup ${result.failures.length ? 'failed' : 'completed'}; private evidence: ${root}`);
   if (result.error) throw result.error;
 })();
-process.once('SIGINT',()=>void cleanup().then(()=>process.exit(130)));
-process.once('SIGTERM',()=>void cleanup().then(()=>process.exit(143)));
+process.once('SIGINT',()=>void cleanup().catch(error=>console.error(error)).finally(()=>process.exit(130)));
+process.once('SIGTERM',()=>void cleanup().catch(error=>console.error(error)).finally(()=>process.exit(143)));
 try {
   engineTraces = await startNativeEngineTraceReceiver();
   env.OTEL_EXPORTER_OTLP_ENDPOINT = engineTraces.endpoint;
@@ -689,7 +696,7 @@ try {
   await stopForRelaunch({
     requestQuit:()=>cdp.evaluate("window.__LEGALWORK_ELECTRON__.invokeDesktop('isirNativeQuit')"),
     readQuitAcceptance:()=>readNativeQuitAcceptance(appChild.isirNativeQuitAcceptance),
-    closeCdp:()=>{cdp.close();cdp=null;},child:appChild,stop,cleanupFailures:relaunchCleanupErrors,
+    closeCdp:()=>{cdp.close();cdp=null;},child:appChild,stop,cleanupFailures:relaunchCleanupErrors,quitWindowMs:12_000,
   });
   await rename(oldPath,moved);
   await writeFile(path.join(root,'chooser.json'),JSON.stringify({paths:[moved]}));

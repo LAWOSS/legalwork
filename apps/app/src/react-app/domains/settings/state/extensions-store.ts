@@ -589,12 +589,12 @@ export function createExtensionsStore(options: {
   }
 
   const pluginReviews = new Map<string, PluginImportPreview>();
-  async function previewClaudePlugin(url: string): Promise<LegalworkClaudePluginPreview> {
+  async function previewClaudePlugin(url: string, ref?: string): Promise<LegalworkClaudePluginPreview> {
     const target = await resolveWorkspaceServerTarget();
     if (!target.legalworkClient || !target.legalworkWorkspaceId) {
       throw new Error(t("extensions.server_unavailable_github_plugins"));
     }
-    const result = await target.legalworkClient.previewClaudePlugin(target.legalworkWorkspaceId, { url });
+    const result = await target.legalworkClient.previewClaudePlugin(target.legalworkWorkspaceId, { url, ...(ref ? { ref } : {}) });
     if (result.preview.review) pluginReviews.set(url, result.preview.review);
     return result.preview;
   }
