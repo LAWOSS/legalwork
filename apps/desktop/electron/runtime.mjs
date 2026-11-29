@@ -703,7 +703,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
   const initialProcessEnvKeys = new Set(Object.keys(process.env));
   let shuttingDown = false;
 
-  function applyUserEnvToMainProcess(mergedEnv, userEnv) {
+  function syncDeletedUserEnvKeys(userEnv) {
     for (const previousKey of appliedEnvFileKeys) {
       if (!Object.prototype.hasOwnProperty.call(userEnv, previousKey) && !initialProcessEnvKeys.has(previousKey)) {
         delete process.env[previousKey];
@@ -712,11 +712,6 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
     }
     for (const key of Object.keys(userEnv)) {
       if (!initialProcessEnvKeys.has(key)) appliedEnvFileKeys.add(key);
-    }
-    for (const [key, value] of Object.entries(mergedEnv)) {
-      if (key === "HOME" || key === "USERPROFILE") continue;
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
     }
   }
 
@@ -1548,8 +1543,13 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
   async function credentialVault() {
     // Match the local server's profile, environment overrides, module instance and write lock.
     const userEnv = loadUserEnvFile();
+    syncDeletedUserEnvKeys(userEnv);
+    const prevHome = process.env.HOME;
+    const prevUserProfile = process.env.USERPROFILE;
     const env = await buildChildEnv({});
-    applyUserEnvToMainProcess(env, userEnv);
+    Object.assign(process.env, env);
+    if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+    if (prevUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = prevUserProfile;
     const directory = path.dirname(locateEmbeddedServerPath());
     const { OAuthVault, oauthVaultPath, vaultLock } = await import(pathToFileURL(path.join(directory, "file-storage/oauth/vault.js")).href);
     const { BrowserPasswordStore } = await import(pathToFileURL(path.join(directory, "browser-passwords.js")).href);
@@ -1582,8 +1582,13 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
     // Inject user env vars so the server and managed OpenCode inherit them,
     // without mutating main-process HOME/USERPROFILE or leaving removed env.json keys sticky.
     const userEnv = loadUserEnvFile();
+    syncDeletedUserEnvKeys(userEnv);
+    const prevHome = process.env.HOME;
+    const prevUserProfile = process.env.USERPROFILE;
     const serverEnv = await buildChildEnv({});
-    applyUserEnvToMainProcess(serverEnv, userEnv);
+    Object.assign(process.env, serverEnv);
+    if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+    if (prevUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = prevUserProfile;
     // LAWOSS: server chráni userData ako dáta aplikácie (pripojené priečinky klienta, alfa2 A3).
     process.env.LAWOSS_USER_DATA = userDataDir;
 
@@ -2516,10 +2521,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
     prepareOpencodeConfig: async () => prepareOpencodeConfig({ ...loadUserEnvFile(), ...process.env }),
     dispose: () => {
       shuttingDown = true;
-      return Promise.race([
-        withRuntimeLifecycle(() => stopAllRuntimeChildren()),
-        new Promise((resolve) => setTimeout(resolve, 1500)).then(() => stopAllRuntimeChildren()),
-      ]);
+      return withRuntimeLifecycle(() => stopAllRuntimeChildren());
     },
     forceStopOwnedChildren: () => {
       const managed = inProcessServer?.managedOpencodeStatus?.();
