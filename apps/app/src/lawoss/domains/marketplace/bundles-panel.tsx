@@ -1,6 +1,6 @@
 import { t } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Jurisdiction } from "../onboarding/api";
 import { bundleEntries, officeBundles, recommendedBundles } from "./base-pack";
@@ -54,7 +54,14 @@ export function RecommendedBundlesPanel(props: BundlesPanelProps) {
     .flatMap((bundle) => bundleEntries(bundle, catalog)).filter((entry) => !isInstalled(entry)).map((entry) => entry.id);
   const defaultsKey = missingDefaults.join(",");
   const [selected, setSelected] = useState<Set<string>>(() => new Set(missingDefaults));
-  useEffect(() => { setSelected(new Set(defaultsKey ? defaultsKey.split(",") : [])); }, [defaultsKey]);
+  const touchedRef = useRef(false);
+  useEffect(() => {
+    if (!touchedRef.current) {
+      setSelected(new Set(defaultsKey ? defaultsKey.split(",") : []));
+      return;
+    }
+    setSelected((previous) => new Set([...previous].filter((id) => !props.installed.has(id))));
+  }, [defaultsKey]);
   const [working, setWorking] = useState(false);
   const [result, setResult] = useState<BasePackResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,11 +69,14 @@ export function RecommendedBundlesPanel(props: BundlesPanelProps) {
   const chosen = all.filter((entry, index) => selected.has(entry.id) && !isInstalled(entry) && all.findIndex((item) => item.id === entry.id) === index);
   const missingAny = all.some((entry) => !isInstalled(entry));
   const nameOf = (id: string) => all.find((entry) => entry.id === id)?.name ?? id;
-  const toggle = (id: string) => setSelected((previous) => {
-    const next = new Set(previous);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
+  const toggle = (id: string) => {
+    touchedRef.current = true;
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
   const install = async () => {
     setWorking(true); setResult(null); setError(null);
     try {

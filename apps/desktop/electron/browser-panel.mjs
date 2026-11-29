@@ -715,7 +715,9 @@ function createWindowBrowserPanel({ app, BaseWindow, WebContentsView, clipboard,
     view.webContents.on("did-stop-loading", () => sendBrowserState());
     view.webContents.once("destroyed", () => {
       if (menuOverlayRequest?.tabId === tabId) hideMenuOverlay();
-      if (previewWindow?.contentView.children.includes(view)) previewWindow.contentView.removeChildView(view);
+      if (previewWindow && !previewWindow.isDestroyed() && previewWindow.contentView.children.includes(view)) {
+        previewWindow.contentView.removeChildView(view);
+      }
       browserTabs.delete(tabId);
       paneBounds.delete(tabId);
       browserTabOrder = browserTabOrder.filter((id) => id !== tabId);

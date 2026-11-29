@@ -1295,12 +1295,11 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
 
     await expectedOpencodeVersion(resolved.path, opencodeCandidateBuild);
     // 🟡 LAWOSS: bounded probes; a hung engine binary must not block startup.
-    const versionResult = spawnSync(resolved.path, ["--version"], {
-      encoding: "utf8", timeout: 2000, maxBuffer: 1024 * 1024, windowsHide: true,
+    const versionResult = await runShellCommand(resolved.path, ["--version"], {
+      timeoutMs: 2000,
     });
-    await expectedOpencodeVersion(resolved.path, opencodeCandidateBuild);
-    const helpResult = spawnSync(resolved.path, ["serve", "--help"], {
-      encoding: "utf8", timeout: 2000, maxBuffer: 1024 * 1024, windowsHide: true,
+    const helpResult = await runShellCommand(resolved.path, ["serve", "--help"], {
+      timeoutMs: 2000,
     });
     const notes = [`Using ${resolved.source}: ${resolved.path}`];
     if (versionResult.status !== 0) {
