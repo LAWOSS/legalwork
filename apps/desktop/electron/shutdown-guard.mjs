@@ -1,8 +1,9 @@
 /** Ask live app renderers before any native teardown or update installation. */
-export function createShutdownGuard({ getWindows, isQuitting }) {
+export function createShutdownGuard({ getWindows, isQuitting, shouldSkipClose }) {
   let pending = null;
   const closing = new WeakSet();
   const checkingClose = new WeakSet();
+  const HAS_UNSAVED_TIMEOUT_MS = 5000;
   const confirm = (action, windows = undefined) => {
     // A second window or a different exit action must obtain its own consent.
     if (pending) return Promise.resolve(false);
@@ -12,8 +13,16 @@ export function createShutdownGuard({ getWindows, isQuitting }) {
         let prompted = false;
         for (const window of windows ?? getWindows()) {
           if (!window || window.isDestroyed()) continue;
+          if (window.webContents?.isCrashed?.()) continue;
+          if (action === "close" && window.webContents?.isLoadingMainFrame?.()) continue;
+          let timer;
           try {
-            const dirty = await window.webContents.executeJavaScript('Boolean(window.__LEGALWORK_SHUTDOWN__?.hasUnsavedChanges())');
+            const evalPromise = window.webContents.executeJavaScript('Boolean(window.__LEGALWORK_SHUTDOWN__?.hasUnsavedChanges())');
+            const timeoutPromise = new Promise((_, reject) => {
+              timer = setTimeout(() => reject(Object.assign(new Error("Shutdown check timed out"), { code: "SHUTDOWN_CHECK_TIMEOUT" })), HAS_UNSAVED_TIMEOUT_MS);
+            });
+            const dirty = await Promise.race([evalPromise, timeoutPromise]);
+            clearTimeout(timer);
             if (!dirty) continue;
             prompted = true;
             if (window.isMinimized()) window.restore();
@@ -21,7 +30,9 @@ export function createShutdownGuard({ getWindows, isQuitting }) {
             window.focus();
             const approved = await window.webContents.executeJavaScript(`window.__LEGALWORK_SHUTDOWN__?.request(${JSON.stringify(action)}) ?? false`);
             if (approved !== true) return false;
-          } catch {
+          } catch (error) {
+            clearTimeout(timer);
+            if (error?.code === "SHUTDOWN_CHECK_TIMEOUT" || window.webContents?.isCrashed?.()) continue;
             if (!window.isDestroyed()) return false;
           }
         }
@@ -34,7 +45,7 @@ export function createShutdownGuard({ getWindows, isQuitting }) {
   };
   const protect = window => {
     window.on("close", event => {
-      if (isQuitting() || closing.has(window)) return;
+      if (event.defaultPrevented || isQuitting() || closing.has(window) || shouldSkipClose?.(window)) return;
       event.preventDefault();
       if (checkingClose.has(window)) return;
       checkingClose.add(window);

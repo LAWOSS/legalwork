@@ -188,7 +188,7 @@ export function createBrowserAutomationBroker({ authorize, capture = createBrows
         if (grant.busy) { response.writeHead(409).end(JSON.stringify({ error: "A browser mutation is already running in this tab." })); return; }
         grant.busy = true;
         try {
-          const body = await readBody(request, Infinity);
+          const body = await readBody(request, 64 * 1024 * 1024);
           if (typeof body?.selector !== "string" || !body.selector || body.selector.length > 2000 || !Array.isArray(body.files) || !body.files.length) throw new Error("Use an observed file input selector and file bytes.");
           const directory = await mkdtemp(path.join(tmpdir(), "legalwork-browser-upload-")); grant.uploads.add(directory);
           const files = [];
@@ -221,7 +221,7 @@ export function createBrowserAutomationBroker({ authorize, capture = createBrows
   function revoke(grant) {
     grants.delete(grant.token);
     grant.abort.abort(new Error("Browser tab capability was revoked."));
-    for (const directory of grant.uploads) void rm(directory, { recursive: true, force: true });
+    for (const directory of grant.uploads) void rm(directory, { recursive: true, force: true }).catch(() => {});
     for (const client of grant.clients) client.terminate();
     grant.webContents.removeListener("destroyed", grant.onDestroyed);
   }
@@ -338,6 +338,7 @@ export function createBrowserAutomationBroker({ authorize, capture = createBrows
       websocketServer.close();
       if (startPromise) {
         await startPromise.catch(() => {});
+        server.closeAllConnections?.();
         await new Promise((resolve) => server.close(resolve));
       }
     },

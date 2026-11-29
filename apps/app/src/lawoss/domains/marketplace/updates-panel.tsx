@@ -27,10 +27,11 @@ function choiceLabel(mode: Mode, choice: FileResolution, locale: Language): stri
 }
 
 /** Rozhodnutie advokáta o súboroch, ktoré upravil. Predvolená voľba nikdy nezahodí jeho úpravu. */
-export function FileDecisionForm({ title, changes, mode, onConfirm, onCancel }: {
+export function FileDecisionForm({ title, changes, mode, busy = false, onConfirm, onCancel }: {
   title: string;
   changes: readonly FileChange[];
   mode: Mode;
+  busy?: boolean;
   onConfirm: (resolutions: Resolutions) => void;
   onCancel: () => void;
 }) {
@@ -49,7 +50,7 @@ export function FileDecisionForm({ title, changes, mode, onConfirm, onCancel }: 
         <p className="break-all text-[11px] text-dls-secondary">{change.path.replace(/^\.opencode\//, "")}</p>
         <div className="flex flex-col gap-1">
           {CHOICES[mode].map((choice) => <label key={choice} className="flex items-center gap-2 text-sm text-dls-text">
-            <input type="radio" className="accent-[var(--lw-gold)]" name={`${mode}:${change.path}`} checked={choices[change.path] === choice}
+            <input type="radio" className="accent-[var(--lw-gold)]" name={`${mode}:${change.path}`} disabled={busy} checked={choices[change.path] === choice}
               onChange={() => setChoices((previous) => ({ ...previous, [change.path]: choice }))} />
             {choiceLabel(mode, choice, locale)}
           </label>)}
@@ -57,8 +58,8 @@ export function FileDecisionForm({ title, changes, mode, onConfirm, onCancel }: 
       </li>)}
     </ul>
     <div className="flex flex-wrap gap-2">
-      <Button size="sm" onClick={() => onConfirm(choices)}>{t("lawoss.marketplace.decision.confirm", locale)}</Button>
-      <Button size="sm" variant="outline" onClick={onCancel}>{t("lawoss.marketplace.decision.cancel", locale)}</Button>
+      <Button size="sm" disabled={busy} onClick={() => onConfirm(choices)}>{t("lawoss.marketplace.decision.confirm", locale)}</Button>
+      <Button size="sm" variant="outline" disabled={busy} onClick={onCancel}>{t("lawoss.marketplace.decision.cancel", locale)}</Button>
     </div>
   </div>;
 }
@@ -174,7 +175,7 @@ export function MarketplaceUpdatesPanel({ api, view, checking, error, onCheck, o
       </ul>
       <p className="text-xs text-dls-secondary">{t("lawoss.marketplace.updates.protect_hint", locale)}</p>
     </div> : null}
-    {queue.pending.map((item) => <FileDecisionForm key={item.id} title={item.title} changes={item.changes} mode={item.mode}
+    {queue.pending.map((item) => <FileDecisionForm key={item.id} title={item.title} changes={item.changes} mode={item.mode} busy={working !== null}
       onCancel={() => queue.done(item.id)}
       onConfirm={(resolutions) => void guarded(item.id, () => item.retry(resolutions))} />)}
     {notes.map((note) => <p key={note} role="status" className="break-all text-sm text-dls-secondary">{note}</p>)}
@@ -233,7 +234,7 @@ export function LegacyInstallsPanel({ api, workspaceId, workspaceName, plugins, 
         </Button>
       </li>)}
     </ul>
-    {queue.pending.map((item) => <FileDecisionForm key={item.id} title={item.title} changes={item.changes} mode={item.mode}
+    {queue.pending.map((item) => <FileDecisionForm key={item.id} title={item.title} changes={item.changes} mode={item.mode} busy={working !== null}
       onCancel={() => queue.done(item.id)}
       onConfirm={(resolutions) => void guarded(item.id, () => item.retry(resolutions))} />)}
     {notes.map((note) => <p key={note} role="status" className="break-all text-sm text-dls-secondary">{note}</p>)}
@@ -244,16 +245,22 @@ export function LegacyInstallsPanel({ api, workspaceId, workspaceName, plugins, 
 /** Odinštalovanie pluginu pre všetkých klientov s ochranou úprav. */
 export function useGlobalRemove(api: LawossMarketplaceApi | null, onChanged: () => Promise<void>) {
   const queue = useDecisionQueue();
+  const [busy, setBusy] = useState(false);
   const remove = async (pluginId: string, name: string, resolutions: Resolutions = {}): Promise<string[]> => {
-    if (!api) return [];
-    const outcome = await api.remove(pluginId, resolutions);
-    if (isDecision(outcome)) {
-      queue.ask({ id: pluginId, title: name, mode: "remove", changes: outcome.changes, retry: async (next) => { await remove(pluginId, name, next); } });
-      return [];
+    if (!api || busy) return [];
+    setBusy(true);
+    try {
+      const outcome = await api.remove(pluginId, resolutions);
+      if (isDecision(outcome)) {
+        queue.ask({ id: pluginId, title: name, mode: "remove", changes: outcome.changes, retry: async (next) => { await remove(pluginId, name, next); } });
+        return [];
+      }
+      queue.done(pluginId);
+      await onChanged();
+      return outcome.backups;
+    } finally {
+      setBusy(false);
     }
-    queue.done(pluginId);
-    await onChanged();
-    return outcome.backups;
   };
-  return { queue, remove };
+  return { queue, remove, busy };
 }

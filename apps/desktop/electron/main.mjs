@@ -2,7 +2,7 @@ import { nativeBundledDisplayId } from "./bundled-workflow-presentation.mjs";
 import { acceptUiLocaleReport, createNativeLocaleState, nativeCopy, preferredSystemLocale, systemLanguageList, systemLanguagesArgument } from "./native-locale.mjs";
 import { getAppBuildInfo } from './build-info.mjs';
 import { createShutdownGuard } from "./shutdown-guard.mjs";
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { boundedShutdown } from "./bounded-shutdown.mjs";
 import { createServer } from "node:http";
 import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
@@ -68,7 +68,7 @@ import { BROWSER_PRELOAD_CHANNELS, createBrowserPanel } from "./browser-panel.mj
 import { resolveBrowserProject } from "./browser-project.mjs";
 import { requireBrowserNetwork } from "./browser-network-policy.mjs";
 import { createAppUrlMatcher, guardIpcMain, guardPreviewNavigation } from "./app-url.mjs";
-import { createSafeOpen } from "./safe-open.mjs";
+import { classifyFileOpen, createSafeOpen } from "./safe-open.mjs";
 import { createChevron7Signing, signingWorkspaceRoot } from "./lawoss-chevron7-signing.mjs";
 import { getApplicationsForFile } from "./file-applications.mjs";
 import { composeAppleMailDraft, composeOutlookDraft } from "./mail-draft.mjs";
@@ -1141,10 +1141,11 @@ function forwardedDeepLinks(argv) {
 function queueDeepLinks(urls) {
   const nextUrls = urls.filter(Boolean);
   if (nextUrls.length === 0) return;
-  pendingDeepLinks.push(...nextUrls);
-  if (mainWindow?.webContents) {
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoading()) {
     mainWindow.webContents.send(NATIVE_DEEP_LINK_EVENT, nextUrls);
+    return;
   }
+  pendingDeepLinks.push(...nextUrls);
 }
 
 function flushPendingDeepLinks() {
@@ -1360,6 +1361,7 @@ async function disposeRuntimeBeforeQuit() {
   if (runtimeDisposedForQuit || runtimeDisposeInProgress) return;
   runtimeDisposeInProgress = true;
   try {
+    for (const terminalId of [...terminalProcesses.keys()]) killTerminal(terminalId);
     await runtimeManager.dispose().catch(() => undefined);
     runtimeDisposedForQuit = true;
   } finally {
@@ -2131,6 +2133,10 @@ const desktopCommandHandlers = {
       return workspaceStore.setDesktopBootstrapConfig(args[0] ?? {});
   },
   "nukeLegalworkAndOpencodeConfigAndExit": async (event, ...args) => {
+      await Promise.race([
+        Promise.allSettled([runtimeManager.dispose(), uiControlServer.stop()]),
+        new Promise((resolve) => setTimeout(resolve, 3000)),
+      ]);
       await rm(app.getPath("userData"), { recursive: true, force: true });
       app.exit(0);
       return undefined;
@@ -2341,9 +2347,20 @@ const desktopCommandHandlers = {
         }
       }
       // Staging is disposable once everything landed; keep it around for
-      // inspection when any folder failed to import.
+      // inspection when any folder failed to import, and never delete arbitrary folders.
       if (failed.length === 0) {
-        await rm(sourceDir, { recursive: true, force: true }).catch(() => {});
+        const resolvedSource = path.resolve(sourceDir);
+        const homeRoot = path.resolve(os.homedir());
+        const fsRoot = path.parse(resolvedSource).root;
+        const isWithin = (parent) => {
+          const base = path.resolve(parent);
+          return resolvedSource.startsWith(base.endsWith(path.sep) ? base : `${base}${path.sep}`);
+        };
+        const isGeneratedStaging = path.basename(resolvedSource) === "generated-workflows" && path.basename(path.dirname(resolvedSource)) === ".legalwork";
+        const isAllowedStaging = resolvedSource !== homeRoot && resolvedSource !== fsRoot && (isGeneratedStaging || isWithin(os.tmpdir()) || isWithin(app.getPath("userData")));
+        if (isAllowedStaging) {
+          await rm(resolvedSource, { recursive: true, force: true }).catch(() => {});
+        }
       }
       return { imported, skipped, failed };
   },
@@ -2939,10 +2956,21 @@ const desktopCommandHandlers = {
       const target = String(args[0] ?? "").trim();
       const appPath = String(args[1] ?? "").trim();
       if (!target || !appPath) return "Target and app path are required.";
+      if (classifyFileOpen(target).action !== "open") {
+        const allowedApps = await getApplicationsForFile(target).catch(() => []);
+        if (!allowedApps.some((item) => item.appPath === appPath)) {
+          return "Only supported document files or listed applications may be opened.";
+        }
+      }
       const platform = process.platform;
       try {
         if (platform === "darwin") {
-          execFileSync("open", ["-a", appPath, target]);
+          await new Promise((resolve, reject) => {
+            execFile("open", ["-a", appPath, "--", target], (err) => {
+              if (err) reject(err);
+              else resolve(undefined);
+            });
+          });
         } else if (platform === "linux") {
           await new Promise((resolve, reject) => {
             const child = spawn("gio", ["launch", appPath, target], { stdio: "ignore" });
@@ -3142,7 +3170,6 @@ async function createMainWindow() {
   // While dictation is armed (or a recording is finishing), closing the
   // window would kill the renderer that hosts the capture pipeline — hide it
   // instead. Quit and update installation close for real via the quit flag.
-  shutdownGuard.protect(mainWindow);
   mainWindow.on("close", (event) => {
     if (event.defaultPrevented) return;
     if (appIsQuitting || !keepAliveOnClose()) return;
@@ -3160,6 +3187,10 @@ async function createMainWindow() {
       windowsCloseHintShown = true;
       appTray.displayCloseHint();
     }
+  });
+  shutdownGuard.protect(mainWindow);
+  mainWindow.webContents.on("did-finish-load", () => {
+    flushPendingDeepLinks();
   });
 
   mainWindow.on("show", () => {
@@ -3237,7 +3268,10 @@ ipcMain.handle("legalwork:system:askMicrophoneAccess", async () => {
 });
 
 // ── Terminal IPC ────────────────────────────────────────────────────────
+const watchedTerminalOwners = new WeakSet();
 ipcMain.handle("legalwork:terminal:create", async (event, options = {}) => {
+  const sender = event.sender;
+  const senderId = sender.id;
   const cwd = await resolveTerminalCwd(options?.cwd);
   const cols = Number.isFinite(options?.cols) ? Math.max(20, Math.floor(options.cols)) : 80;
   const rows = Number.isFinite(options?.rows) ? Math.max(5, Math.floor(options.rows)) : 24;
@@ -3256,16 +3290,19 @@ ipcMain.handle("legalwork:terminal:create", async (event, options = {}) => {
     },
   });
 
-  terminalProcesses.set(terminalId, { process: child, webContentsId: event.sender.id });
-  event.sender.once("destroyed", () => killTerminalsForWebContents(event.sender.id));
+  terminalProcesses.set(terminalId, { process: child, webContentsId: senderId });
+  if (!watchedTerminalOwners.has(sender)) {
+    watchedTerminalOwners.add(sender);
+    sender.once("destroyed", () => killTerminalsForWebContents(senderId));
+  }
   child.onData((data) => {
-    if (event.sender.isDestroyed()) return;
-    event.sender.send("legalwork:terminal:data", { terminalId, data });
+    if (sender.isDestroyed()) return;
+    sender.send("legalwork:terminal:data", { terminalId, data });
   });
   child.onExit(({ exitCode, signal }) => {
     terminalProcesses.delete(terminalId);
-    if (event.sender.isDestroyed()) return;
-    event.sender.send("legalwork:terminal:exit", { terminalId, exitCode, signal });
+    if (sender.isDestroyed()) return;
+    sender.send("legalwork:terminal:exit", { terminalId, exitCode, signal });
   });
 
   return { terminalId };
@@ -3461,7 +3498,15 @@ if (!app.requestSingleInstanceLock()) {
     // hotkey→capture IPC) at Windows HighQoS so a hidden/occluded window
     // can't get it EcoQoS-throttled into laggy hotkey response.
     pinWindowsProcessQoS([process.pid]);
-    installMediaPermissionHandlers(session, () => mainWindow, { isLoopbackCaptureArmed });
+    installMediaPermissionHandlers(session, () => mainWindow, {
+      isLoopbackCaptureArmed,
+      isAppWebContents: (wc) => Boolean(
+        wc && (
+          (mainWindow && !mainWindow.isDestroyed() && wc.id === mainWindow.webContents.id) ||
+          [...secondaryWindows].some((win) => !win.isDestroyed() && wc.id === win.webContents.id)
+        ),
+      ),
+    });
     applicationMenu.install();
     await runtimeManager.prepareFreshRuntime().catch(() => undefined);
 
@@ -3570,10 +3615,7 @@ if (!app.requestSingleInstanceLock()) {
     });
     powerLifecycle.start();
 
-    const win = await createMainWindow();
-    win.webContents.on("did-finish-load", () => {
-      flushPendingDeepLinks();
-    });
+    await createMainWindow();
 
     // Initialize the packaged updater after the window is up so the user sees
     // a working app first. Renderer-owned checks pass the selected release

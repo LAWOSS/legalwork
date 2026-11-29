@@ -87,8 +87,19 @@ export function LawossOcrSettings({ client }: { client: Client | null }) {
 
   useEffect(() => {
     if (!client || state !== "downloading") return;
-    const timer = setInterval(() => { client.lawossOcr().then(setView, () => undefined); }, 2500);
-    return () => clearInterval(timer);
+    let disposed = false;
+    let inFlight = false;
+    const timer = setInterval(() => {
+      if (disposed || inFlight) return;
+      inFlight = true;
+      void client.lawossOcr()
+        .then((next) => { if (!disposed) setView(next); }, () => undefined)
+        .finally(() => { inFlight = false; });
+    }, 2500);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+    };
   }, [client, state]);
 
   async function update(operation: () => Promise<LawossOcrView>) {

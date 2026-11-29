@@ -918,7 +918,21 @@ export function okfOverviewQueryOptions(connection: OverviewConnection | null, s
 export function useOkfOverview(connection: OkfConnection | null, scope: OkfScope | null) {
   const queries = useQueryClient();
   const [day, setDay] = useState(today);
-  useEffect(() => { const timer = setInterval(() => setDay(today()), 1000); return () => clearInterval(timer); }, []);
+  useEffect(() => {
+    const syncDay = () => setDay((current) => {
+      const next = today();
+      return next === current ? current : next;
+    });
+    const timer = setInterval(syncDay, 30_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") syncDay();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
   useEffect(() => listenOkfFocus(queries), [queries]);
   return useQuery(okfOverviewQueryOptions(connection,scope,day,queries));
 }

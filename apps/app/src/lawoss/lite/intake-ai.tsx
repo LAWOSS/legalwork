@@ -39,6 +39,21 @@ export function IntakeAi({ client, workspaceId, projectId, data, generate, local
   const [binding, bind] = useState<{ session: string; paths: string[]; hashes: (string | undefined)[]; started?: number } | null>(() => {
     try { return JSON.parse(sessionStorage.getItem(key) || "null"); } catch { return null; }
   });
+  const lastKeyRef = useRef(key);
+  useEffect(() => {
+    if (lastKeyRef.current === key) return;
+    lastKeyRef.current = key;
+    current.current?.abort();
+    let restored: { session: string; paths: string[]; hashes: (string | undefined)[]; started?: number } | null = null;
+    try { restored = JSON.parse(sessionStorage.getItem(key) || "null"); } catch { restored = null; }
+    select([]);
+    setProfile("");
+    setError("");
+    setBusy(false);
+    setAccepted(false);
+    bind(restored);
+    setOpen(Boolean(restored));
+  }, [key]);
   useEffect(() => { if (binding) setOpen(true); }, [binding]);
   const profiles = useQuery({ queryKey: ["intake-profiles", key, model], enabled: !!model && open,
     queryFn: () => client.listLawossDocumentProfiles(workspaceId, { providerId: model!.providerID, modelId: model!.modelID, caseDirectory: "" }), retry: false });
@@ -71,7 +86,12 @@ export function IntakeAi({ client, workspaceId, projectId, data, generate, local
       const session = await generate({ projectId, caseDirectory: "", outputLanguage: locale === "de" ? "en" : locale, sources, profileId: profile, purpose: "folder-intake", newGeneration: true });
       const next = { session, paths, started: Date.now(), hashes: paths.map(path => data.sources.find(f => f.path === path)?.hash) };
       sessionStorage.setItem(key, JSON.stringify(next)); bind(next); setAccepted(false);
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (current.current === controller) setBusy(false);
+    }
   };
   const working = busy || Boolean(binding && answer.data == null && !answer.error);
   const available = profiles.data?.syntheticReviewAvailable || profiles.data?.profiles.some(p => p.id === profile);

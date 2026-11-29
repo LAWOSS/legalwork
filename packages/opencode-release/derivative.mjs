@@ -141,20 +141,37 @@ export async function downloadDerivativeArchive({ distribution, cacheDirectory, 
   catch (error) { if (error.code !== "ENOENT") throw error; }
   const base = new URL(downloadBaseUrl);
   if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash || !base.pathname.endsWith("/")) throw new Error("The compiled engine download base must be a plain HTTPS directory URL.");
-  const response = await fetcher(new URL(artifact.archive.filename, base));
-  if (!response.ok || !response.body) throw new Error(`Selected OpenCode archive download failed (${response.status}).`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error(`Selected OpenCode archive download timed out after 120000ms.`)), 120_000);
   const temporary = `${cached}.${randomUUID()}.tmp`;
   try {
+    const response = await fetcher(new URL(artifact.archive.filename, base), { signal: controller.signal });
+    if (!response.ok || !response.body) throw new Error(`Selected OpenCode archive download failed (${response.status}).`);
+    const contentLength = Number(response.headers?.get?.("content-length") ?? "");
+    if (Number.isFinite(contentLength) && contentLength > artifact.archive.size) {
+      await response.body.cancel?.().catch(() => {});
+      throw new Error("Derivative archive integrity verification failed; response exceeded pinned size.");
+    }
     const handle = await open(temporary, "wx");
     try {
-      for await (const bytes of response.body) await handle.writeFile(bytes);
+      let received = 0;
+      for await (const bytes of response.body) {
+        received += bytes.byteLength;
+        if (received > artifact.archive.size) {
+          throw new Error("Derivative archive integrity verification failed; response exceeded pinned size.");
+        }
+        await handle.writeFile(bytes);
+      }
     } finally { await handle.close(); }
     await checkArchive(temporary, artifact.archive);
     try { await link(temporary, cached); }
     catch (error) { if (error.code !== "EEXIST") throw error; }
     await checkArchive(cached, artifact.archive);
     return cached;
-  } finally { await rm(temporary, { force: true }); }
+  } finally {
+    clearTimeout(timer);
+    await rm(temporary, { force: true });
+  }
 }
 
 /** Local/offline assembly only. Cache entries are always reverified; a corrupt
@@ -192,8 +209,22 @@ export async function installLocalDerivativeEngine({ distribution, archiveDirect
     await tar(["-xzf", cached, "-C", staged, ...names]);
     await validateInstallation(staged, target, artifact, value);
     await chmod(path.join(staged, binaryName(target)), 0o755);
-    try { await rename(staged, destination); }
-    catch (error) { if (!["EEXIST", "ENOTEMPTY"].includes(error.code)) throw error; }
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        await rename(staged, destination);
+        break;
+      } catch (error) {
+        if (["EEXIST", "ENOTEMPTY"].includes(error.code)) break;
+        if (["EPERM", "EACCES", "EBUSY"].includes(error.code)) {
+          if (await lstat(destination).then(stat => stat.isDirectory()).catch(() => false)) break;
+          if (attempt < 3) {
+            await new Promise(resolve => setTimeout(resolve, 50 * (attempt + 1)));
+            continue;
+          }
+        }
+        throw error;
+      }
+    }
     return { candidateBuild: await validateInstallation(destination, target, artifact, value), target, reused: false };
   } finally { await rm(staged, { recursive: true, force: true }); }
 }

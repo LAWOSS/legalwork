@@ -201,7 +201,10 @@ export function McpConfigExportDialog(props: {
 }) {
   const locale = useLocale();
   const [state, dispatch] = useReducer(mcpConfigExportDialogReducer, initialMcpConfigExportDialogState);
-  useEffect(() => dispatch({ type: "reset" }), [props.workspaceIdentity, props.entries]);
+  const entriesFingerprint = JSON.stringify(
+    props.entries.map((entry) => [entry.name, entry.source ?? "", entry.disabledByTools ?? false, entry.config]),
+  );
+  useEffect(() => dispatch({ type: "reset" }), [props.workspaceIdentity, entriesFingerprint]);
 
   const selectedSet = new Set(state.selectedNames);
   const sourceCounts = state.selectedNames.reduce<Record<string, number>>((counts, name) => {

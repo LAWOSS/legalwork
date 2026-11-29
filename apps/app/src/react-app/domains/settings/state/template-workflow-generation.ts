@@ -383,30 +383,37 @@ function startWatcher(client: Client) {
   if (watcherTimer) return;
   if (currentRun?.status !== "running") return;
 
+  let pollInFlight = false;
   watcherTimer = setInterval(() => {
+    if (pollInFlight) return;
+    pollInFlight = true;
     void (async () => {
-      const run = currentRun;
-      if (!run || run.status !== "running") {
-        stopWatcher();
-        return;
-      }
-      const elapsed = Date.now() - run.startedAt;
-      let busy: boolean | null = null;
       try {
-        const directory = toSessionTransportDirectory(run.workspaceRoot) || undefined;
-        const statuses = unwrap(await readSessionStatuses(client,{ directory }));
-        const status = statuses[run.sessionId];
-        busy = status !== undefined && status.type !== "idle";
-      } catch {
-        if (elapsed <= MAX_RUN_MS) return; // transient — keep polling
-      }
-      if (busy) {
-        if (!run.seenBusy) updateRun({ seenBusy: true });
-        return;
-      }
-      if (run.seenBusy || elapsed > NEVER_BUSY_GRACE_MS || elapsed > MAX_RUN_MS) {
-        stopWatcher();
-        await finalizeRun();
+        const run = currentRun;
+        if (!run || run.status !== "running") {
+          stopWatcher();
+          return;
+        }
+        const elapsed = Date.now() - run.startedAt;
+        let busy: boolean | null = null;
+        try {
+          const directory = toSessionTransportDirectory(run.workspaceRoot) || undefined;
+          const statuses = unwrap(await readSessionStatuses(client,{ directory }));
+          const status = statuses[run.sessionId];
+          busy = status !== undefined && status.type !== "idle";
+        } catch {
+          if (elapsed <= MAX_RUN_MS) return; // transient — keep polling
+        }
+        if (busy) {
+          if (!run.seenBusy) updateRun({ seenBusy: true });
+          return;
+        }
+        if (run.seenBusy || elapsed > NEVER_BUSY_GRACE_MS || elapsed > MAX_RUN_MS) {
+          stopWatcher();
+          await finalizeRun();
+        }
+      } finally {
+        pollInFlight = false;
       }
     })();
   }, POLL_MS);

@@ -20,10 +20,27 @@ export type SqliteHandle = {
   exec: (sql: string) => void;
 };
 
+function configureSqliteConnection(runPragma: (sql: string) => void, path: string): void {
+  try {
+    runPragma("PRAGMA busy_timeout = 5000");
+  } catch {
+    // Ignore on read-only or virtual handles that disallow PRAGMA updates.
+  }
+  if (path !== ":memory:") {
+    try {
+      runPragma("PRAGMA journal_mode = WAL");
+      runPragma("PRAGMA synchronous = NORMAL");
+    } catch {
+      // Read-only or non-WAL filesystems keep their existing journal mode.
+    }
+  }
+}
+
 export async function openSqlite(path: string): Promise<SqliteHandle> {
   if (typeof process.versions.bun === "string") {
     const { Database } = await import("bun:sqlite");
     const db = new Database(path, { create: true });
+    configureSqliteConnection((sql) => db.query(sql).run(), path);
     let closed = false;
     return {
       close: () => { if (!closed) { db.close(true); closed = true; } },
@@ -48,6 +65,7 @@ export async function openSqlite(path: string): Promise<SqliteHandle> {
   }
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(path);
+  configureSqliteConnection((sql) => db.prepare(sql).run(), path);
   let closed = false;
   return {
     close: () => { if (!closed) { db.close(); closed = true; } },

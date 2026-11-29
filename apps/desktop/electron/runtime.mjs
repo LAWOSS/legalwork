@@ -694,6 +694,31 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
     process.resourcesPath ? path.join(process.resourcesPath, "sidecars") : null,
     path.join(path.dirname(app.getPath("exe")), "sidecars"),
   ].filter(Boolean);
+  const sidecarCleanupDirs = [
+    ...sidecarDirs,
+    process.resourcesPath ? path.join(process.resourcesPath, "opencode-engine") : null,
+    path.join(userDataDir, "engines"),
+  ].filter(Boolean);
+  const appliedEnvFileKeys = new Set();
+  const initialProcessEnvKeys = new Set(Object.keys(process.env));
+  let shuttingDown = false;
+
+  function applyUserEnvToMainProcess(mergedEnv, userEnv) {
+    for (const previousKey of appliedEnvFileKeys) {
+      if (!Object.prototype.hasOwnProperty.call(userEnv, previousKey) && !initialProcessEnvKeys.has(previousKey)) {
+        delete process.env[previousKey];
+        appliedEnvFileKeys.delete(previousKey);
+      }
+    }
+    for (const key of Object.keys(userEnv)) {
+      if (!initialProcessEnvKeys.has(key)) appliedEnvFileKeys.add(key);
+    }
+    for (const [key, value] of Object.entries(mergedEnv)) {
+      if (key === "HOME" || key === "USERPROFILE") continue;
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 
   // Office add-in (Word/Excel/PowerPoint) manager. Install/uninstall is driven
   // by the "Office Add-ins" settings tab; startLegalworkServer reads its state
@@ -1123,22 +1148,72 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
     return candidates.filter((candidate) => existsSync(candidate));
   }
 
-  function runDockerCommandDetailed(args, timeoutMs = 8000) {
+  function spawnBufferedCommand(program, args, options = {}) {
+    return new Promise((resolve, reject) => {
+      let stdout = "";
+      let stderr = "";
+      let settled = false;
+      let timedOut = false;
+      let child;
+      let timer;
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        resolve(result);
+      };
+      try {
+        child = spawn(program, args, {
+          cwd: options.cwd,
+          env: options.env,
+          shell: false,
+          stdio: ["ignore", "pipe", "pipe"],
+          windowsHide: true,
+        });
+      } catch (error) {
+        reject(error);
+        return;
+      }
+      if (Number.isFinite(options.timeoutMs) && options.timeoutMs > 0) {
+        timer = setTimeout(() => {
+          timedOut = true;
+          try { child.kill("SIGTERM"); } catch {}
+          setTimeout(() => { try { child.kill("SIGKILL"); } catch {} }, 500).unref?.();
+        }, options.timeoutMs);
+        timer.unref?.();
+      }
+      child.stdout?.on("data", (chunk) => { stdout += chunk.toString(); });
+      child.stderr?.on("data", (chunk) => { stderr += chunk.toString(); });
+      child.on("error", (error) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        reject(error);
+      });
+      child.on("close", (code) => {
+        finish({
+          program,
+          status: timedOut ? -1 : (typeof code === "number" ? code : -1),
+          stdout,
+          stderr: timedOut && !stderr ? `Command timed out after ${options.timeoutMs}ms` : stderr,
+          timedOut,
+        });
+      });
+    });
+  }
+
+  async function runDockerCommandDetailed(args, timeoutMs = 8000) {
     const tried = [...resolveDockerCandidates(), process.platform === "win32" ? "docker.exe" : "docker"];
     const errors = [];
 
     for (const program of tried) {
       try {
-        const result = spawnSync(program, args, {
-          encoding: "utf8",
-          timeout: timeoutMs,
-          windowsHide: true,
-        });
+        const result = await spawnBufferedCommand(program, args, { timeoutMs });
         return {
           program,
-          status: typeof result.status === "number" ? result.status : -1,
-          stdout: result.stdout ?? "",
-          stderr: result.stderr ?? "",
+          status: result.status,
+          stdout: result.stdout,
+          stderr: result.stderr,
         };
       } catch (error) {
         errors.push(error instanceof Error ? error.message : String(error));
@@ -1173,7 +1248,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
   }
 
   async function listLegalworkManagedContainers() {
-    const result = runDockerCommandDetailed(["ps", "-a", "--format", "{{.Names}}"], 8000);
+    const result = await runDockerCommandDetailed(["ps", "-a", "--format", "{{.Names}}"], 8000);
     if (result.status !== 0) {
       const combined = `${result.stdout.trim()}\n${result.stderr.trim()}`.trim();
       throw new Error(combined || `docker ps -a failed (status ${result.status})`);
@@ -1186,19 +1261,24 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
   }
 
   async function runShellCommand(program, args, options = {}) {
-    const result = spawnSync(program, args, {
-      encoding: "utf8",
-      cwd: options.cwd,
-      env: options.env,
-      shell: false,
-      windowsHide: true,
-      timeout: options.timeoutMs,
-    });
-    return {
-      status: typeof result.status === "number" ? result.status : -1,
-      stdout: result.stdout ?? "",
-      stderr: result.stderr ?? "",
-    };
+    try {
+      const result = await spawnBufferedCommand(program, args, {
+        cwd: options.cwd,
+        env: options.env,
+        timeoutMs: options.timeoutMs,
+      });
+      return {
+        status: result.status,
+        stdout: result.stdout,
+        stderr: result.stderr,
+      };
+    } catch (error) {
+      return {
+        status: -1,
+        stdout: "",
+        stderr: error instanceof Error ? error.message : String(error),
+      };
+    }
   }
 
   async function engineDoctor(options = {}) {
@@ -1293,7 +1373,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
   }
 
   function processMatchesSidecar(command) {
-    return commandMatchesPackagedSidecar(command, sidecarDirs);
+    return commandMatchesPackagedSidecar(command, sidecarCleanupDirs);
   }
 
   function lawossProcessTrees(roots, children) {
@@ -1330,7 +1410,29 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
     // Safety net: an unclean Electron quit can orphan sidecars. Packaged builds
     // should always own a fresh runtime per app launch, so remove any leftover
     // sidecars from this app bundle before choosing ports for the new runtime.
-    const result = spawnSync("ps", ["-Ao", "pid=,ppid=,command="], { encoding: "utf8" });
+    if (process.platform === "win32") {
+      try {
+        const res = await runShellCommand("powershell.exe", [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress",
+        ], { timeoutMs: 5000 });
+        if (res.status === 0 && res.stdout.trim()) {
+          const parsed = JSON.parse(res.stdout.trim());
+          const rows = Array.isArray(parsed) ? parsed : [parsed];
+          const roots = rows
+            .filter((row) => row && Number.isInteger(row.ProcessId) && row.ProcessId !== process.pid && processMatchesSidecar(row.CommandLine))
+            .map((row) => row.ProcessId);
+          await Promise.all(roots.map((pid) => killProcessTree(pid)));
+        }
+      } catch {
+        // Best-effort cleanup only.
+      }
+      return;
+    }
+
+    const result = await runShellCommand("ps", ["-Ao", "pid=,ppid=,command="], { timeoutMs: 5000 });
     const rows = String(result.stdout ?? "").split(/\r?\n/);
     const sidecars = [];
     const children = new Map();
@@ -1445,8 +1547,9 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
 
   async function credentialVault() {
     // Match the local server's profile, environment overrides, module instance and write lock.
+    const userEnv = loadUserEnvFile();
     const env = await buildChildEnv({});
-    Object.assign(process.env, env);
+    applyUserEnvToMainProcess(env, userEnv);
     const directory = path.dirname(locateEmbeddedServerPath());
     const { OAuthVault, oauthVaultPath, vaultLock } = await import(pathToFileURL(path.join(directory, "file-storage/oauth/vault.js")).href);
     const { BrowserPasswordStore } = await import(pathToFileURL(path.join(directory, "browser-passwords.js")).href);
@@ -1476,9 +1579,11 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
       engineState.opencodeBinSource = managedOpencode?.source ?? null;
     }
 
-    // Inject user env vars so the server and managed OpenCode inherit them.
+    // Inject user env vars so the server and managed OpenCode inherit them,
+    // without mutating main-process HOME/USERPROFILE or leaving removed env.json keys sticky.
+    const userEnv = loadUserEnvFile();
     const serverEnv = await buildChildEnv({});
-    Object.assign(process.env, serverEnv);
+    applyUserEnvToMainProcess(serverEnv, userEnv);
     // LAWOSS: server chráni userData ako dáta aplikácie (pripojené priečinky klienta, alfa2 A3).
     process.env.LAWOSS_USER_DATA = userDataDir;
 
@@ -1486,7 +1591,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
     // truth. Do not pass Electron's legacy workspace list as CLI workspaces or
     // the server config loader will ignore server.json and lose server-created
     // workspaces after restart.
-    const serverConfigPath = resolveLegalworkServerConfigPath(process.env);
+    const serverConfigPath = resolveLegalworkServerConfigPath(serverEnv);
     const requestedWorkspacePaths = (options.workspacePaths ?? []).filter((value) => value.trim().length > 0);
     const workspacePaths = seedWorkspacePathsForEmbeddedServer(
       requestedWorkspacePaths,
@@ -1800,6 +1905,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
   }
 
   async function engineStart(projectDir, options = {}, forceRestart = false) {
+    if (shuttingDown) throw new Error("Runtime is shutting down");
     const safeProjectDir = String(projectDir ?? "").trim();
     if (!safeProjectDir) {
       throw new Error("projectDir is required");
@@ -2122,7 +2228,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
 
     let version;
     try {
-      version = runDockerCommandDetailed(["--version"], 2000);
+      version = await runDockerCommandDetailed(["--version"], 2000);
     } catch (error) {
       return {
         installed: false,
@@ -2159,7 +2265,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
 
     let info;
     try {
-      info = runDockerCommandDetailed(["info"], 8000);
+      info = await runDockerCommandDetailed(["info"], 8000);
     } catch (error) {
       return {
         installed: true,
@@ -2219,7 +2325,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
     if (!/^[A-Za-z0-9_.-]+$/.test(name)) {
       throw new Error("containerName contains invalid characters");
     }
-    const result = runDockerCommandDetailed(["stop", name], 15_000);
+    const result = await runDockerCommandDetailed(["stop", name], 15_000);
     return {
       ok: result.status === 0,
       status: result.status,
@@ -2237,7 +2343,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
 
     for (const name of candidates) {
       try {
-        const result = runDockerCommandDetailed(["rm", "-f", name], 20_000);
+        const result = await runDockerCommandDetailed(["rm", "-f", name], 20_000);
         if (result.status === 0) {
           removed.push(name);
         } else {
@@ -2336,7 +2442,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
         });
         const containerName = detachedHost.sandboxContainerName ?? deriveOrchestratorContainerName(runId);
         try {
-          const inspectResult = runDockerCommandDetailed(["inspect", containerName], 6000);
+          const inspectResult = await runDockerCommandDetailed(["inspect", containerName], 6000);
           dockerInspect = {
             status: inspectResult.status,
             stdout: truncateOutput(inspectResult.stdout, 48000),
@@ -2346,7 +2452,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
           cleanupErrors.push(`docker inspect failed: ${inspectError instanceof Error ? inspectError.message : String(inspectError)}`);
         }
         try {
-          const logsResult = runDockerCommandDetailed(["logs", "--timestamps", "--tail", "400", containerName], 8000);
+          const logsResult = await runDockerCommandDetailed(["logs", "--timestamps", "--tail", "400", containerName], 8000);
           dockerLogs = {
             status: logsResult.status,
             stdout: truncateOutput(logsResult.stdout, 48000),
@@ -2357,7 +2463,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
         }
 
         try {
-          const rmResult = runDockerCommandDetailed(["rm", "-f", containerName], 20_000);
+          const rmResult = await runDockerCommandDetailed(["rm", "-f", containerName], 20_000);
           containerRemoved = rmResult.status === 0;
           removeResult = {
             status: rmResult.status,
@@ -2408,14 +2514,26 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
     engineRestart: (options) => withRuntimeLifecycle(() => engineRestart(options)),
     prepareFreshRuntime: () => withRuntimeLifecycle(() => prepareFreshRuntime()),
     prepareOpencodeConfig: async () => prepareOpencodeConfig({ ...loadUserEnvFile(), ...process.env }),
-    dispose: () => withRuntimeLifecycle(() => stopAllRuntimeChildren()),
+    dispose: () => {
+      shuttingDown = true;
+      return Promise.race([
+        withRuntimeLifecycle(() => stopAllRuntimeChildren()),
+        new Promise((resolve) => setTimeout(resolve, 1500)).then(() => stopAllRuntimeChildren()),
+      ]);
+    },
     forceStopOwnedChildren: () => {
       const managed = inProcessServer?.managedOpencodeStatus?.();
-      if (managed?.running) killProcessId(managed.pid, "SIGKILL");
+      if (managed?.running) {
+        if (process.platform === "win32") void killProcessTree(managed.pid);
+        else { killProcessId(-managed.pid, "SIGKILL"); killProcessId(managed.pid, "SIGKILL"); }
+      }
+      void inProcessServer?.stop?.().catch?.(() => undefined);
       const children = new Set([...stoppingChildren, ...[engineState, legalworkServerState, orchestratorState].map(state => state.child)]);
       for (const child of children) {
         if (child && child.exitCode == null && child.signalCode == null) {
           intentionallyStoppedChildren.add(child);
+          if (process.platform === "win32" && child.pid) void killProcessTree(child.pid);
+          else if (child.pid) killProcessId(-child.pid, "SIGKILL");
           child.kill("SIGKILL");
         }
       }

@@ -279,12 +279,19 @@ function CatalogCard({ entry, context, installed, installedGlobal, targetPicker 
         {global && installedGlobal ? null : <Button variant="outline" disabled={disabled || (entry.install.action === "plugin" && !preview && !global)} onClick={() => void install()}>
           {working ? t("lawoss.integrations.catalog.working", locale) : confirmLabel}
         </Button>}
-        {installedGlobal && context.api ? <GlobalRemoveAction name={entry.name} locale={locale} disabled={working || !context.api} confirming={confirmRemove}
+        {installedGlobal && context.api ? <GlobalRemoveAction name={entry.name} locale={locale} disabled={working || removal.busy || !context.api} confirming={confirmRemove}
           onRequest={() => setConfirmRemove(true)} onCancel={() => setConfirmRemove(false)}
           onConfirm={() => { setConfirmRemove(false); void uninstall(); }} /> : null}
-        {removal.queue.pending.map((item) => <FileDecisionForm key={item.id} title={item.title} changes={item.changes} mode={item.mode}
+        {removal.queue.pending.map((item) => <FileDecisionForm key={item.id} title={item.title} changes={item.changes} mode={item.mode} busy={working || removal.busy}
           onCancel={() => removal.queue.done(item.id)}
-          onConfirm={(resolutions) => void item.retry(resolutions).catch((error: unknown) => setStatus({ ok: false, message: error instanceof Error ? error.message : String(error) }))} />)}
+          onConfirm={(resolutions) => {
+            if (working || removal.busy) return;
+            setWorking(true);
+            setStatus(null);
+            void item.retry(resolutions)
+              .catch((error: unknown) => setStatus({ ok: false, message: error instanceof Error ? error.message : String(error) }))
+              .finally(() => setWorking(false));
+          }} />)}
       </div>
     </details>
     {context.loading && entry.install.action === "plugin" ? <p role="status" className="text-xs text-dls-secondary">{t("lawoss.integrations.catalog.loading_status", locale)}</p> : null}

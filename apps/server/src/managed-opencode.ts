@@ -209,22 +209,26 @@ async function waitForHttpReady(child: ChildProcess, url: string, username: stri
     const abort = () => controller.abort();
     const timer = setTimeout(abort, Math.min(1000, deadline - Date.now()));
     child.once("exit", abort);
-    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     try {
       const response = await fetch(new URL("/api/info", url), {
         headers: { Authorization: authorization },
         signal: controller.signal,
       });
-      if (!response.ok) { lastError = `HTTP ${response.status}`; await response.body?.cancel(); await delay(100); continue; }
-      const info: unknown = await response.json();
-      if (typeof info === "object" && info !== null && "version" in info &&
-          typeof info.version === "string" && info.version === expectedVersion &&
-          "pid" in info && info.pid === child.pid) return;
-      lastError = `The info response did not identify the spawned OpenCode ${expectedVersion} process`;
-      await delay(100);
+      if (!response.ok) {
+        lastError = `HTTP ${response.status}`;
+        await response.body?.cancel().catch(() => {});
+      } else {
+        const info: unknown = await response.json();
+        if (typeof info === "object" && info !== null && "version" in info &&
+            typeof info.version === "string" && info.version === expectedVersion &&
+            "pid" in info && info.pid === child.pid) return;
+        lastError = `The info response did not identify the spawned OpenCode ${expectedVersion} process`;
+      }
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
-      await delay(100);
+    } finally {
+      clearTimeout(timer);
+      child.off("exit", abort);
     }
     await delay(Math.min(100, Math.max(0, deadline - Date.now())));
   }
@@ -282,6 +286,13 @@ function makeTerminator(child: ChildProcess, exited: Promise<void>, parentLease 
         await Promise.race([exited, delay(SIGTERM_GRACE_MS)]);
         if (!alive()) return;
       }
+      if (process.platform !== "win32" && child.pid && child.pid > 1) {
+        try {
+          process.kill(-child.pid, "SIGTERM");
+        } catch {
+          // Process group may not exist or already exited.
+        }
+      }
       // 🟡 LAWOSS: na Windows zhodí child.kill len engine; python, soffice či node
       // z nástroja agenta by bežali ďalej a držali zámky v priečinku klienta.
       if (process.platform === "win32") await killProcessTree(child.pid);
@@ -292,8 +303,17 @@ function makeTerminator(child: ChildProcess, exited: Promise<void>, parentLease 
       }
       await Promise.race([exited, delay(SIGTERM_GRACE_MS)]);
       if (alive()) {
-        // LAWOSS: zaseknutý engine nedokončí ukončenie svojich MCP; zabiť aj priamych potomkov.
-        if (process.platform !== "win32" && child.pid) spawnSync("pkill", ["-KILL", "-P", String(child.pid)], { stdio: "ignore", timeout: 2000 });
+        // LAWOSS: zaseknutý engine nedokončí ukončenie svojich MCP; zabiť aj priamych potomkov a skupinu.
+        if (process.platform !== "win32" && child.pid) {
+          spawnSync("pkill", ["-KILL", "-P", String(child.pid)], { stdio: "ignore", timeout: 2000 });
+          if (child.pid > 1) {
+            try {
+              process.kill(-child.pid, "SIGKILL");
+            } catch {
+              // Already gone.
+            }
+          }
+        }
         try {
           child.kill("SIGKILL");
         } catch {
@@ -419,10 +439,13 @@ export async function createManagedOpencodeServer(options: {
       const exitListeners = new Set<() => void>();
       let unexpectedExit: Promise<void> | undefined;
       child.once("exit", (code, signal) => {
+        const cleanup = reapEngineOrphans(child.pid, spawnedAt);
         if (!closing) {
           console.error(`[managed-opencode] engine exited after startup (code ${code}, signal ${signal})${lastStderr.trim() ? `: ${lastStderr.trim()}` : ""}`);
-          unexpectedExit = reapEngineOrphans(child.pid, spawnedAt);
+          unexpectedExit = cleanup;
           void unexpectedExit.then(() => { for (const listener of exitListeners) listener(); });
+        } else {
+          void cleanup;
         }
       });
       return {

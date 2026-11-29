@@ -44,7 +44,13 @@ export async function readAiBoundaries(config: ServerConfig): Promise<AiBoundari
 export async function writeAiBoundaries(config: ServerConfig, enforced: boolean): Promise<AiBoundaries> {
   if ((await readAiBoundaries(config)).locked && !enforced)
     throw new ApiError(409, "ai_boundaries_locked", "AI boundaries are enforced by a setting of this computer.");
-  await writeRuntimeOpencodeConfig(config, GLOBAL_AI_GUIDANCE_ID, current => ({...current, aiBoundaries: {enforced}}));
+  await writeRuntimeOpencodeConfig(config, GLOBAL_AI_GUIDANCE_ID, current => {
+    const existing: unknown = current.aiBoundaries;
+    if (!enforced && existing !== undefined && (!isRecord(existing) || typeof existing.enforced !== "boolean" || Object.keys(existing).length !== 1)) {
+      throw new ApiError(409, "ai_boundaries_invalid", "AI boundaries configuration is invalid and must be repaired or re-enabled.");
+    }
+    return {...current, aiBoundaries: {enforced}};
+  });
   return readAiBoundaries(config);
 }
 

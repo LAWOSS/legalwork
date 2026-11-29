@@ -24,14 +24,25 @@ function pick(value: Record<string, unknown>, fields: string[]) {
   return Object.fromEntries(fields.filter(field => field in value).map(field => [field, value[field]]));
 }
 
+const MAX_REDACTOR_NEEDLES = 500;
+const MAX_MESSAGE_BODY_ROWS = 2000;
+
 /** Keep diagnostic detail; remove credentials and verbatim message bodies repeated in traces. */
 export function createDiagnosticRedactor(messageBodies: string[] = []) {
   const bodies = [...new Set(messageBodies.filter(Boolean))].sort((a, b) => b.length - a.length);
   const exactBodies = new Set(bodies);
-  const needles = [...new Set(bodies.filter(body => body.length >= 20).flatMap(body => [body, JSON.stringify(body).slice(1, -1)]))];
-  const secretKey = /(?:password|passwd|secret|credentials?|apikey|accesskey|privatekey|token)$|^(?:authorization|proxyauthorization|cookie|setcookie)$/i;
+  const needles = [...new Set(bodies.filter(body => body.length >= 20).slice(0, MAX_REDACTOR_NEEDLES).flatMap(body => [body, JSON.stringify(body).slice(1, -1)]))];
+  const secretKey = /(?:password|passwd|secret|credentials?|apikey|accesskey|privatekey)|(?:token|authorization|proxyauthorization|cookie|setcookie)$/i;
   let truncatedStrings = 0;
   let remaining = MAX_TRACE_BYTES;
+  const boundText = (text: string) => {
+    const bytes = Buffer.byteLength(text);
+    const limit = Math.max(0, Math.min(MAX_STRING_BYTES, remaining));
+    remaining -= Math.min(bytes, limit);
+    if (bytes <= limit) return text;
+    truncatedStrings++;
+    return `${Buffer.from(text).subarray(0, limit).toString("utf8")}\n[truncated: ${bytes - limit} bytes omitted]`;
+  };
   const scrub = (text: string) => {
     if (exactBodies.has(text)) return OMITTED;
     let result = text;
@@ -53,16 +64,16 @@ export function createDiagnosticRedactor(messageBodies: string[] = []) {
       if (/^\s*[\[{]/.test(value)) {
         try {
           const parsed: unknown = JSON.parse(value);
-          if (typeof parsed === "object" && parsed !== null) return JSON.stringify(clean(parsed, depth + 1));
+          if (typeof parsed === "object" && parsed !== null) {
+            const serialized = JSON.stringify(clean(parsed, depth + 1));
+            const bytes = Buffer.byteLength(serialized);
+            if (bytes <= MAX_STRING_BYTES) return serialized;
+            truncatedStrings++;
+            return `${Buffer.from(serialized).subarray(0, MAX_STRING_BYTES).toString("utf8")}\n[truncated: ${bytes - MAX_STRING_BYTES} bytes omitted]`;
+          }
         } catch { /* ordinary text / multiline logs */ }
       }
-      const text = scrub(value);
-      const bytes = Buffer.byteLength(text);
-      const limit = Math.max(0, Math.min(MAX_STRING_BYTES, remaining));
-      remaining -= Math.min(bytes, limit);
-      if (bytes <= limit) return text;
-      truncatedStrings++;
-      return `${Buffer.from(text).subarray(0, limit).toString("utf8")}\n[truncated: ${bytes - limit} bytes omitted]`;
+      return boundText(scrub(value));
     }
     if (Array.isArray(value)) return value.map(item => clean(item, depth + 1));
     if (!isRecord(value)) return value;
@@ -213,16 +224,16 @@ export async function collectSupportDiagnostics(config: ServerConfig, now = Date
       sources.engineSchema = native ? "native-v2" : tables.has("session") ? "legacy-v1" : "unrecognized";
       // Message bodies are read only to remove exact copies from logs / tool output. They are never serialized.
       if (tables.has("part")) {
-        for (const row of db.iterate("SELECT json_extract(data, '$.text') AS text FROM part WHERE json_valid(data) AND json_extract(data, '$.type') IN ('text', 'reasoning')")) {
+        for (const row of db.iterate(`SELECT json_extract(data, '$.text') AS text FROM part WHERE json_valid(data) AND json_extract(data, '$.type') IN ('text', 'reasoning') ORDER BY rowid DESC LIMIT ${MAX_MESSAGE_BODY_ROWS}`)) {
           if (typeof row.text === "string") messageBodies.push(row.text);
         }
       }
       if (native && tables.has("session_message")) {
-        for (const row of db.iterate("SELECT type,data FROM session_message WHERE json_valid(data)")) {
+        for (const row of db.iterate(`SELECT type,data FROM session_message WHERE json_valid(data) ORDER BY rowid DESC LIMIT ${MAX_MESSAGE_BODY_ROWS}`)) {
           collectNativeMessageBodies({ ...parse(row.data), type: row.type }, messageBodies);
         }
         // Some durable events have no surviving message projection (e.g. an older compaction).
-        if (tables.has("event")) for (const row of db.iterate("SELECT type,data FROM event WHERE json_valid(data)")) {
+        if (tables.has("event")) for (const row of db.iterate(`SELECT type,data FROM event WHERE json_valid(data) ORDER BY rowid DESC LIMIT ${MAX_MESSAGE_BODY_ROWS}`)) {
           const type = String(row.type).replace(/\.\d+$/, "");
           if (type.startsWith("session.tool.") || type.startsWith("session.shell.")) continue;
           const data = parse(row.data);
@@ -231,7 +242,7 @@ export async function collectSupportDiagnostics(config: ServerConfig, now = Date
           collectNativeMessageBodies(payload, messageBodies);
         }
       }
-      if (tables.has(sessionTable)) for (const row of db.iterate(`SELECT title FROM ${sessionTable}`)) {
+      if (tables.has(sessionTable)) for (const row of db.iterate(`SELECT title FROM ${sessionTable} ORDER BY rowid DESC LIMIT ${MAX_MESSAGE_BODY_ROWS}`)) {
         if (typeof row.title === "string") messageBodies.push(row.title);
       }
       const recent = tables.has(sessionTable)

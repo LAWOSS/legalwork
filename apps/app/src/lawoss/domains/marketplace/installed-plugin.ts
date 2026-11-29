@@ -21,9 +21,55 @@ export function installedProvenance(plugin: ImportedPlugin): InstalledProvenance
   return { repository: `${owner}/${repo}`, ref, version: typeof raw.version === "string" ? raw.version : null };
 }
 
-/** `newer`: katalóg má inú verziu než nainštalovaná; `unknown`: inštalácia bez zapísaného pôvodu. */
+type ParsedSemver = {
+  major: number;
+  minor: number;
+  patch: number;
+  prerelease: string[];
+};
+
+function parseSemver(version: string): ParsedSemver | null {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/.exec(version.trim());
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease: match[4] ? match[4].split(".") : [],
+  };
+}
+
+function compareSemver(a: ParsedSemver, b: ParsedSemver): number {
+  if (a.major !== b.major) return a.major - b.major;
+  if (a.minor !== b.minor) return a.minor - b.minor;
+  if (a.patch !== b.patch) return a.patch - b.patch;
+  if (!a.prerelease.length && !b.prerelease.length) return 0;
+  if (!a.prerelease.length) return 1;
+  if (!b.prerelease.length) return -1;
+  const max = Math.max(a.prerelease.length, b.prerelease.length);
+  for (let i = 0; i < max; i += 1) {
+    const left = a.prerelease[i];
+    const right = b.prerelease[i];
+    if (left === undefined) return -1;
+    if (right === undefined) return 1;
+    const leftNum = /^\d+$/.test(left) ? Number(left) : null;
+    const rightNum = /^\d+$/.test(right) ? Number(right) : null;
+    if (leftNum !== null && rightNum !== null && leftNum !== rightNum) return leftNum - rightNum;
+    if (leftNum !== null && rightNum === null) return -1;
+    if (leftNum === null && rightNum !== null) return 1;
+    if (left !== right) return left < right ? -1 : 1;
+  }
+  return 0;
+}
+
+/** `newer`: katalóg má prísne vyššiu verziu než nainštalovaná; `unknown`: bez zapísaného pôvodu alebo neporovnateľný formát. */
 export function catalogUpdateState(entry: MarketplaceEntry, plugin: ImportedPlugin): "current" | "newer" | "unknown" {
   const installed = installedProvenance(plugin);
   if (!installed?.version || !entry.version) return "unknown";
-  return installed.version === entry.version ? "current" : "newer";
+  const parsedInstalled = parseSemver(installed.version);
+  const parsedEntry = parseSemver(entry.version);
+  if (parsedInstalled && parsedEntry) {
+    return compareSemver(parsedEntry, parsedInstalled) > 0 ? "newer" : "current";
+  }
+  return installed.version === entry.version ? "current" : "unknown";
 }
