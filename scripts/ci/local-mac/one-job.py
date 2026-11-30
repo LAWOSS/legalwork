@@ -62,7 +62,7 @@ sw_vers
 """
 START = r"""
 set -euo pipefail
-export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin
 umask 077
 cd "$HOME/lawoss-runner"
 unset SSH_AUTH_SOCK
