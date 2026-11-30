@@ -18,15 +18,21 @@ class AdmissionTest(unittest.TestCase):
     def test_admits_exact_job(self):
         self.assertEqual(worker.admit(self.job, self.run, SHA), self.job["labels"][0])
 
-    def test_pull_request_requires_current_test_merge_and_own_head(self):
-        run = {**self.run, "event": "pull_request", "head_sha": "b" * 40, "pull_requests": [{"number": 1}]}
+    def test_branch_dispatch_requires_current_pr_head_containing_base(self):
+        run = {**self.run, "head_sha": SHA, "head_branch": "fix/x"}
         job = {**self.job, "labels": [f"lawoss-{SHA}-10-2-tests"]}
-        pr = {"state": "open", "head": {"sha": "b" * 40, "repo": {"full_name": worker.REPO}},
-              "merge_commit_sha": SHA}
-        with patch.object(worker, "api", return_value=pr):
+        pr = {"head": {"sha": SHA, "repo": {"full_name": worker.REPO}}}
+        ok = [[pr], {"behind_by": 0}]
+        with patch.object(worker, "api", side_effect=ok) as api:
             self.assertEqual(worker.admit(job, run, SHA), job["labels"][0])
-        with patch.object(worker, "api", return_value={**pr, "merge_commit_sha": "c" * 40}), self.assertRaises(RuntimeError):
-            worker.admit(job, run, SHA)
+            self.assertEqual(api.call_args_list[0].args[0], f"repos/{worker.REPO}/pulls?state=open&base=dev&head={worker.ORG}:fix/x")
+        for replies in [[[]], [[pr, pr]], [[{"head": {"sha": "c" * 40, "repo": {"full_name": worker.REPO}}}]],
+                        [[{"head": {"sha": SHA, "repo": {"full_name": "fork/lawoss"}}}]], [[pr], {"behind_by": 1}]]:
+            with self.subTest(replies=replies), patch.object(worker, "api", side_effect=replies), self.assertRaises(RuntimeError):
+                worker.admit(job, run, SHA)
+        for change in [{"event": "pull_request"}, {"head_sha": "b" * 40}, {"head_branch": "dev"}, {"head_branch": "a b"}]:
+            with self.subTest(change=change), patch.object(worker, "api", side_effect=ok), self.assertRaises(RuntimeError):
+                worker.admit(job, {**run, **change}, SHA)
 
     def test_rejects_mismatch(self):
         for change in [{"status": "completed"}, {"run_id": 9}, {"labels": ["macos-15"]},

@@ -79,7 +79,8 @@ test('real engine job cannot pass by silently skipping all engine fixtures', () 
   for (const suffix of ['managed-opencode.released.test.ts', 'scheduled-tasks/engine.test.ts', 'managed-opencode.search.e2e.test.ts', 'opencode-plugins/pdf-reading.integration.test.ts']) assert.ok(files.some(filename => filename.endsWith(suffix)), suffix);
 });
 
-test('only reviewed same-repository macOS PR jobs use the isolated runner', () => {
+// Skupina obmedzená na workflow joby z pull_request neobslúži (referencia refs/pull/N/merge), preto len ručný beh na vetve.
+test('only operator-dispatched macOS jobs at the reviewed revision use the isolated runner', () => {
   for (const [file, job, lane] of [
     ['ci-tests', 'legalwork-tests', 'tests'],
     ['sandbox-runtime', 'runtime', 'runtime'],
@@ -87,15 +88,16 @@ test('only reviewed same-repository macOS PR jobs use the isolated runner', () =
   ]) {
     const selector = workflow(file).jobs[job]['runs-on'].replace(/\s+/g, ' ').trim();
     const expected = [
-      "${{ matrix.os == 'macos-15' && github.event_name == 'pull_request' &&",
+      "${{ matrix.os == 'macos-15' && github.event_name == 'workflow_dispatch' &&",
       "github.repository == 'Omni-Legal-Products/lawoss' &&",
-      'github.event.pull_request.head.repo.full_name == github.repository &&',
       'vars.LAWOSS_LOCAL_MAC_SHA == github.sha &&',
       `fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-${lane}"}}',`,
       'github.sha, github.run_id, github.run_attempt)) || matrix.os }}',
     ].join(' ');
     assert.equal(selector, expected, `${file}/${job}`);
   }
+  // Ručný beh pre lokálny runner nesmie čakať na hostovaný macOS v unit-tests, rovnako ako PR.
+  assert.match(workflow('ci-tests').jobs['unit-tests'].strategy.matrix.os, /github\.event_name == 'workflow_dispatch' && vars\.LAWOSS_LOCAL_MAC_SHA == github\.sha/);
 });
 
 test('existing required check names fail if units or a selected engine build fail', () => {

@@ -293,7 +293,8 @@ jobs:
       fail-fast: false
       matrix:
         # 🟡 LAWOSS: macOS len po zlúčení do dev, PR nečaká na preťažené macOS runnery.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-15"]') }}
+        # Ručný beh pre lokálny macOS runner (LAWOSS_LOCAL_MAC_SHA) sa správa ako PR: bez hostovaného macOS.
+        os: ${{ fromJSON((github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && vars.LAWOSS_LOCAL_MAC_SHA == github.sha)) && '["ubuntu-latest"]' || '["ubuntu-latest","macos-15"]') }}
 
     steps:
       - name: Checkout
@@ -472,11 +473,11 @@ jobs:
       always() && !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.units == 'true' &&
       !(github.event_name == 'workflow_dispatch' && (inputs.mac_signing_acceptance || inputs.windows_archive_acceptance || inputs.native_source_acceptance))
     # 🟡 LAWOSS: ruleset vyžaduje check `legalwork-tests (macos-15)` — meno z matrix.os.
-    # An operator provisions one isolated VM for this exact PR merge commit and job attempt.
+    # An operator dispatches this workflow on the PR branch and provisions one isolated VM for that exact
+    # head commit and job attempt. PR-event jobs cannot use the group: its workflow allowlist rejects refs/pull.
     runs-on: >-
-      ${{ matrix.os == 'macos-15' && github.event_name == 'pull_request' &&
+      ${{ matrix.os == 'macos-15' && github.event_name == 'workflow_dispatch' &&
           github.repository == 'Omni-Legal-Products/lawoss' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
           vars.LAWOSS_LOCAL_MAC_SHA == github.sha &&
           fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-tests"}}',
           github.sha, github.run_id, github.run_attempt)) || matrix.os }}
