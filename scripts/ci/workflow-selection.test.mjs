@@ -53,7 +53,7 @@ test('documentation and focused manual acceptance do not accidentally launch ful
 
 test('failed prerequisites cannot become successful selected-check summaries', () => {
   const summary = main.jobs['ci-result'];
-  assert.equal(summary.if, 'always() && !github.event.deleted');
+  assert.equal(summary.if, "always() && !github.event.deleted && needs.pr-verification.outputs.source != 'locked'");
   assert.deepEqual([...summary.needs].sort(), Object.keys(main.jobs).filter(key => key !== 'ci-result').sort());
   const script = summary.steps[0].run;
   const run = results => execFileSync('bash', ['-c', script], { env: { ...process.env, RESULTS: JSON.stringify(results) }, stdio: 'pipe' });
@@ -146,6 +146,73 @@ test('required PR workflows have job filtering, and reusable/manual workflows st
   }
 });
 
+test('only a reviewed same-repo PR head into dev delegates the two matrices', () => {
+  const name = 'ci-pr-verification', called = './.github/workflows/' + name + '.yml';
+  const desktop = workflow('ci-desktop-packaging').jobs;
+  for (const jobs of [main.jobs, desktop]) {
+    const route = jobs['pr-verification'];
+    assert.equal(route?.uses, called);
+    assert.equal(route.if, "${{ !github.event.deleted && github.event_name == 'pull_request' }}");
+  }
+  const route = workflow(name);
+  assert.deepEqual(Object.keys(route.on), ['workflow_call']);
+  const select = route.jobs.select;
+  assert.equal(select.steps.some(step => step.uses), false);
+  assert.equal(route.on.workflow_call.outputs.source.value, '${{ jobs.select.outputs.source }}');
+  assert.equal(select.outputs.source, '${{ steps.selection.outputs.source }}');
+  const step = select.steps.find(step => step.id === 'selection');
+  assert.equal(step.env.SOURCE, '${{ matrix.source }}');
+  assert.equal(select.strategy.matrix.source.length, 1);
+  const expr = select.strategy.matrix.source[0].slice(3, -2);
+  const evaluate = Function('github', 'vars', `return (${expr});`);
+  const repo = 'Omni-Legal-Products/lawoss', sha = 'a'.repeat(40);
+  const pr = { head: { sha, repo: { full_name: repo } }, base: { ref: 'dev', repo: { full_name: repo } } };
+  const ctx = { event_name: 'pull_request', repository: repo, sha: 'b'.repeat(40), event: { pull_request: pr } };
+  const source = (github, approved = sha) => evaluate(github, { LAWOSS_LOCAL_MAC_SHA: approved });
+  assert.equal(source(ctx), 'locked');
+  for (const candidate of ['', ctx.sha]) assert.equal(source(ctx, candidate), 'primary');
+  for (const props of [{ head: { ...pr.head, repo: { full_name: 'fork/lawoss' } } },
+    { base: { ...pr.base, ref: 'other' } }, { base: { ...pr.base, repo: { full_name: 'fork/lawoss' } } }]) {
+    assert.equal(source({ ...ctx, event: { pull_request: { ...pr, ...props } } }), 'primary');
+  }
+  for (const props of [{ event_name: 'push' }, { event_name: 'workflow_dispatch' }, { repository: 'fork/lawoss' }]) {
+    assert.equal(source({ ...ctx, ...props }), 'primary');
+  }
+  const files = mkdtempSync(path.join(tmpdir(), 'pr-verification-'));
+  try {
+    for (const decision of ['locked', 'primary']) {
+      const output = path.join(files, decision), summary = path.join(files, decision + '.md');
+      writeFileSync(summary, '');
+      execFileSync('bash', ['-euo', 'pipefail', '-c', step.run], { env: { ...process.env, SOURCE: decision,
+        PR: '636', HEAD_SHA: sha, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary } });
+      assert.equal(readFileSync(output, 'utf8').trim(), `source=${decision}`);
+      assert.equal(readFileSync(summary, 'utf8').includes(`ci/local-macos/pr-636/${sha}`), decision === 'locked');
+    }
+  } finally { rmSync(files, { recursive: true, force: true }); }
+  const start = (expression, event, result, source) => {
+    const js = expression.slice(3, -2).replace(/needs\.([\w-]+)/g, 'needs["$1"]');
+    return Boolean(Function('github', 'needs', 'inputs', 'cancelled', `return (${js});`)({ event_name: event, event: { deleted: false } },
+      { 'pr-verification': { result, outputs: { source } }, plan: { result: 'skipped', outputs: {} } },
+      { runtime_provided: false, 'derivative-manifest-sha256': '' }, () => false));
+  };
+  for (const entry of [main.jobs.changes, desktop['sandbox-runtime'], desktop['opencode-engine']]) {
+    assert.ok([entry.needs].flat().includes('pr-verification'));
+    const expression = entry.if.replace(/inputs\.([\w-]+)/g, 'inputs["$1"]');
+    assert.ok(start(expression, 'pull_request', 'success', 'primary'));
+    for (const [result, decision] of [['success', 'locked'], ['success', ''], ['failure', 'primary'], ['skipped', '']]) {
+      assert.equal(start(expression, 'pull_request', result, decision), false);
+    }
+    assert.ok(start(expression, 'push', 'skipped', ''));
+    assert.ok(start(expression, 'workflow_dispatch', 'skipped', ''));
+  }
+  // GitHub emits the unsuffixed ID / literal matrix template when the job is skipped before expansion.
+  assert.equal(main.jobs['legalwork-tests'].name, undefined);
+  assert.ok(main.jobs['legalwork-tests'].if.includes("needs.changes.result == 'success'"));
+  assert.equal(desktop['package-smoke'].name, 'Package and launch (${{ matrix.os }})');
+  assert.equal(workflow('ci-i18n').jobs['pr-verification'], undefined);
+  assert.equal(workflow('ci-i18n').on.push.branches.includes('ci/local-macos/pr-[0-9]+/[0-9a-f]+'), false);
+});
+
 test('only dev pushes compare paths and omit expensive packaging on docs-only changes', () => {
   const { plan } = workflow('ci-desktop-packaging').jobs;
   assert.ok(plan.if.includes("!github.event.deleted && github.event_name == 'push' && github.ref == 'refs/heads/dev'"));
@@ -185,7 +252,7 @@ test('packaging requires its selected producers and a failed planner fails the a
   const bypass = { result: 'skipped', outputs: {} }, build = { result: 'success', outputs: { build: 'true' } };
   const docs = { result: 'success', outputs: { build: 'false' } }, fail = { result: 'failure', outputs: {} };
   for (const name of ['sandbox-runtime', 'opencode-engine']) {
-    assert.equal(jobs[name].needs, 'plan');
+    assert.ok([jobs[name].needs].flat().includes('plan'));
     for (const plan of [bypass, build]) assert.ok(passes(jobs[name].if, plan), name);
     for (const plan of [docs, fail]) assert.equal(passes(jobs[name].if, plan), false, name);
   }
