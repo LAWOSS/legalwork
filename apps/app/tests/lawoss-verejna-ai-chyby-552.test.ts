@@ -7,8 +7,8 @@ const denied = new LegalworkServerError(403, "public_ai_denied", "The public tra
 
 describe("#552 chyby verejného textu v oddelenom prostredí", () => {
   test("odmietnutie v okne hostiteľa po slovensky, česky, anglicky a nemecky", () => {
-    expect(publicAiErrorMessage(denied, "sk")).toBe("Odoslanie ste v okne hostiteľa odmietli. Do modelu sa nič neodoslalo. Chránený kontext zostáva blokovaný.");
-    expect(publicAiErrorMessage(denied, "cs")).toBe("Odeslání jste v okně hostitele odmítli. Do modelu se nic neodeslalo. Chráněný kontext zůstává blokovaný.");
+    expect(publicAiErrorMessage(denied, "sk")).toBe("Odoslanie ste v okne LAWOSS odmietli. Do modelu sa nič neodoslalo. Údaje klientov ostávajú zablokované.");
+    expect(publicAiErrorMessage(denied, "cs")).toBe("Odeslání jste v okně LAWOSS odmítli. Do modelu se nic neodeslalo. Údaje klientů zůstávají zablokované.");
     expect(publicAiErrorMessage(denied, "en")).toBe("You declined the transmission in the host window. Nothing was sent to the model. Protected context remains blocked.");
     expect(publicAiErrorMessage(denied, "de")).toBe("Sie haben die Übertragung im Hostfenster abgelehnt. An das Modell wurde nichts gesendet. Geschützter Kontext bleibt gesperrt.");
   });
