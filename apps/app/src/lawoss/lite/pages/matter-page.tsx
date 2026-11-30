@@ -350,8 +350,8 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
   const olderTimeline = recentPast < 0 ? [] : timeline.slice(recentPast + 1 + TIMELINE_PAST_LIMIT);
   const kind = headerKind(views, matter);
   const against = counterparty(cockpit?.parties ?? []);
-  // „proti“ len pri konaní (rodina pohľadu alebo evidovaný súd); korporátna vec a poradenstvo majú „druhú stranu“.
-  const dispute = Boolean(matter.court) || (views?.blocks.some((block) => block.family === "procedural") ?? false);
+  // „proti“ len pri konaní, rovnako ako karta v Prehľade klienta: rozhoduje pohľad konania; kým pohľady nie sú načítané, evidovaný súd.
+  const dispute = views ? views.blocks.some((block) => block.family === "procedural") : Boolean(matter.court);
 
   return (
     <div className="lw-matter lw-pripad" data-lawoss-lite="matter" data-dragging={dragging || undefined}

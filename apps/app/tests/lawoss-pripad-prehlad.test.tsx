@@ -212,6 +212,12 @@ describe("stránka prípadu: prehľad hore, zachované pravidlá", () => {
     const corporate = pills(page({ matter: { ...noCourt, matterKind: "advisory" } }));
     expect(corporate).toContain("other party: Partner 001, s. r. o.");
     expect(corporate).not.toContain("against:");
+    // So súdom, ale len s korporátnym pohľadom (registrový súd): stále „other party“, zhodne s kartou klienta.
+    const blocks = (family: "corporate" | "procedural"): MatterViews => ({ families: [family], reasons: [], override: false, areas: [], strip: [], base: { family: "base", sections: [] }, blocks: [{ family, sections: [] }], conflicts: [], deadlinesRecorded: true });
+    const registry = pills(page({ views: blocks("corporate") }));
+    expect(registry).toContain("other party: Partner 001, s. r. o.");
+    expect(registry).not.toContain("against:");
+    expect(pills(page({ matter: noCourt, views: blocks("procedural") }))).toContain("against: Partner 001, s. r. o.");
   });
 
   test("poradie: dlaždice, os, stĺpce a rozhovory nad záložkami a evidenciou; pole chatu na konci", () => {

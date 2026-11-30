@@ -949,6 +949,7 @@ export const shellEn = {
   "lawoss.lite.wait_confirm": "to confirm",
   "lawoss.lite.wait_adopt": "to set up",
   "lawoss.lite.wait_none": "nothing waiting",
+  "lawoss.lite.wait_tasks": "open tasks",
   // Alfa 14: Prípad ako pasívny prehľad (spec-pripad.md).
   "lawoss.lite.pripad_stage": "Where the case stands",
   "lawoss.lite.pripad_phase_unrecorded": "phase not recorded",
@@ -2020,6 +2021,7 @@ export const shellCs = {
   "lawoss.lite.wait_confirm": "k potvrzení",
   "lawoss.lite.wait_adopt": "k zavedení",
   "lawoss.lite.wait_none": "nic nečeká",
+  "lawoss.lite.wait_tasks": "otevřené úkoly",
   // Alfa 14: Prípad ako pasívny prehľad (spec-pripad.md).
   "lawoss.lite.pripad_stage": "Kde případ stojí",
   "lawoss.lite.pripad_phase_unrecorded": "fáze není evidována",
@@ -3100,6 +3102,7 @@ export const shellSk = {
   "lawoss.lite.wait_confirm": "na potvrdenie",
   "lawoss.lite.wait_adopt": "na zavedenie",
   "lawoss.lite.wait_none": "nič nečaká",
+  "lawoss.lite.wait_tasks": "otvorené úlohy",
   // Alfa 14: Prípad ako pasívny prehľad (spec-pripad.md).
   "lawoss.lite.pripad_stage": "Kde prípad stojí",
   "lawoss.lite.pripad_phase_unrecorded": "fáza nie je evidovaná",
@@ -4174,6 +4177,7 @@ export const shellDe = {
   "lawoss.lite.wait_confirm": "zu bestätigen",
   "lawoss.lite.wait_adopt": "einzurichten",
   "lawoss.lite.wait_none": "nichts offen",
+  "lawoss.lite.wait_tasks": "offene Aufgaben",
   // Alfa 14: Prípad ako pasívny prehľad (spec-pripad.md).
   "lawoss.lite.pripad_stage": "Stand des Falls",
   "lawoss.lite.pripad_phase_unrecorded": "Phase nicht erfasst",

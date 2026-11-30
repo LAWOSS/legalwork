@@ -66,7 +66,7 @@ export function ClientDashboardView({ workspaceId, locale, todayIso, matters, de
     {month && events ? <MonthCalendar events={events} todayIso={todayIso} locale={locale} variant="full" aside={<CandidatesPanel events={events} locale={locale} />} /> : <>
       {/* Tri čísla: „Čaká na vás“ ako prvé a pri nenulovom počte so zlatou glazúrou (návrh 30. 11. 2026). */}
       <section className="lw-dnes-tiles lw-klient-tiles" aria-label={text("tiles_label")}>
-        <WaitingTile model={todayModel} filing={filing} todayIso={todayIso} text={text} known={known} pending={pending} />
+        <WaitingTile model={todayModel} filing={filing} todayIso={todayIso} text={text} known={known} pending={pending} openTasks={matters.reduce((sum, matter) => sum + matter.openTasks.length, 0)} />
         <TermTileView tile={termTile(matters, todayIso)} locale={locale} text={text} known={known} />
         <MattersTile workspaceId={workspaceId} matters={matters} kinds={kinds} text={text} />
       </section>
@@ -134,7 +134,7 @@ function waitingFor(model: TodayModel | undefined, filing: number, todayIso: str
   return waitingCounts({ inputs: filing, deadlines: model?.deadlines ?? [], dates, unreadable: model ? invalidCaseDates(model.tasks) : [] });
 }
 
-function WaitingTile({ model, filing, todayIso, text, known, pending }: { model?: TodayModel; filing: number; todayIso: string; text: Text; known: boolean; pending: boolean }) {
+function WaitingTile({ model, filing, todayIso, text, known, pending, openTasks }: { model?: TodayModel; filing: number; todayIso: string; text: Text; known: boolean; pending: boolean; openTasks: number }) {
   const waiting = waitingFor(model, filing, todayIso);
   const parts = [{ count: waiting.filing, label: text("wait_filing") }, { count: waiting.overdue, label: text("wait_overdue") }, { count: waiting.verify, label: text("wait_verify") }]
     .filter((part) => part.count > 0).map((part) => `${part.count} ${part.label}`);
@@ -152,7 +152,11 @@ function WaitingTile({ model, filing, todayIso, text, known, pending }: { model?
   }
   return <div className="lw-dnes-tile" data-lawoss-tile="waiting">
     <span className="lw-dnes-tile-label">{text("tile_waiting")}</span>
-    {pending ? <Skeleton /> : known ? <>
+    {/* Úlohy bez termínu nie sú „po termíne“, ale klient ich má otvorené: dlaždica nesmie tvrdiť, že nič nečaká. */}
+    {pending ? <Skeleton /> : known && openTasks > 0 ? <>
+      <span className="lw-dnes-num" data-tone="muted" data-lawoss-tile-open-tasks="">{openTasks}</span>
+      <span className="lw-dnes-tile-sub">{text("wait_tasks")}</span>
+    </> : known ? <>
       <span className="lw-dnes-num" data-tone="green"><Check aria-hidden size={28} /></span>
       <span className="lw-dnes-tile-sub">{text("wait_none")}</span>
     </> : <span className="lw-dnes-num" data-tone="muted">—</span>}
