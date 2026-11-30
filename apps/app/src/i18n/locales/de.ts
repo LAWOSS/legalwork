@@ -5825,6 +5825,9 @@ const de = {
     "ChatGPT > Kontoeinstellungen > Sicherheit > Gerätecode-Autorisierung aktivieren",
   "providers.openai_device_ready": "Kopieren Sie dann den Code unten und klicken Sie auf „Browser öffnen“.",
   "providers.confirmation_code": "Bestätigungscode",
+  "providers.code_copied": "Kopiert",
+  "providers.authorization_code_required": "Bitte den Autorisierungscode einfügen.",
+  "providers.paste_code_here": "Fügen Sie den Autorisierungscode aus dem Browser unten ein.",
   "providers.checks_after_open":
     "Die Autorisierungsprüfung beginnt, sobald Sie auf „Browser öffnen“ klicken.",
   "providers.checking_status": "Der Verbindungsstatus wird automatisch geprüft…",
