@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 import { MatterTitleEditor } from "../matter-title-editor";
 import { writeMatterTitle } from "../matter-title";
-import { caseStatusLanguage, writeMatterStatus, type StageValues } from "../matter-status";
+import { saveCaseStage, type StageValues } from "../matter-status";
 import { DiagnosticMessage } from "../../i18n/diagnostic-message";
 import { revalidateScopeTarget } from "../../okf/scope-target";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
@@ -179,11 +179,7 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
       const fresh = current.read.inputs.find(item => item.path === target.selected.path);
       const status = locateCaseFile(scope, [matter.path, "_STATUS.md"].filter(Boolean).join("/"), current.workspace.id);
       if (!fresh || !status) throw new Error("case_changed");
-      const freshStatus = [fresh.path, "_STATUS.md"].filter(Boolean).join("/");
-      // Súbor, ktorý sa nedal prečítať, existuje: nezakladá sa nanovo, zápis zlyhá na jeho čítaní.
-      const exists = Boolean(fresh.manualStatus) || current.read.problems.some(problem => problem.path === freshStatus);
-      const jurisdiction = fresh.records.find(record => record.type === "matter")?.jurisdiction ?? fresh.cardFrontmatter?.jurisdiction;
-      await writeMatterStatus(current.connection.client, current.workspace.id, status.path, { exists, values, original, language: caseStatusLanguage(fresh.cardFrontmatter?.language, jurisdiction) });
+      await saveCaseStage(current.connection.client, current.workspace.id, status.path, { input: fresh, problems: current.read.problems }, values, original, today());
       await queries.invalidateQueries({ queryKey: ["okf-overview"] });
     } finally { running.current = false; }
   }
