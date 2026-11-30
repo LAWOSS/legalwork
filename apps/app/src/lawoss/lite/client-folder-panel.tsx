@@ -2,7 +2,7 @@
 import { FileText, FolderSearch, FolderTree, RefreshCw, Download } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import type { LegalworkServerClient, LegalworkWorkspaceDirectoryEntry, LegalworkWorkspaceDirectoryList } from "@/app/lib/legalwork-server";
+import { LegalworkServerError, type LegalworkServerClient, type LegalworkWorkspaceDirectoryEntry, type LegalworkWorkspaceDirectoryList } from "@/app/lib/legalwork-server";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
@@ -56,12 +56,23 @@ export function ClientFolderPanel({ root, projectId, workspaceId, client, genera
   };
   const save = async (cases: IntakeCase[]) => {
     if (!data) return;
-    queries.setQueryData(key, await client.clientFolderIntake(workspaceId, { action: "save", run: data.run, cases }));
+    setError("");
+    let saved;
+    try { saved = await client.clientFolderIntake(workspaceId, { action: "save", run: data.run, cases }); }
+    catch (e) {
+      // Server medzitým prečítal priečinok znova: zobrazený beh už neplatí. Načítam aktuálny a skúsim raz.
+      if (!(e instanceof LegalworkServerError) || e.code !== "intake_changed") throw e;
+      const current = await client.clientFolderIntake(workspaceId, { action: "open" });
+      queries.setQueryData(key, current);
+      if (current.state !== "ready") throw new Error(label.stale);
+      saved = await client.clientFolderIntake(workspaceId, { action: "save", run: current.run, cases });
+    }
+    queries.setQueryData(key, saved);
     await onRefresh();
   };
   const download = () => {
     if (!data) return;
-    const lines = ["# " + (root.split(/[\\/]/u).pop() || label.files), "", "## " + label.cases, ...data.cases.map(c => "- " + c.title + " (" + c.source + ")" + (c.phase ? " · " + c.phase : "")), "", "## " + label.files, ...data.sources.map(f => "- " + f.path + " · " + (f.state === "indexed" ? label.indexed : f.state === "partial" ? label.partial : label.skipped) + (f.excerpt ? "\n  " + f.excerpt : ""))];
+    const lines = ["# " + (root.split(/[\\/]/u).pop() || label.files), "", "## " + label.cases, ...data.cases.map(c => "- " + c.title + " (" + c.source + ")" + (c.phase ? " · " + c.phase : "")), "", "## " + label.files, ...data.sources.filter(f => !f.helper).map(f => "- " + f.path + " · " + (f.state === "indexed" ? label.indexed : f.state === "partial" ? label.partial : label.skipped) + (f.excerpt ? "\n  " + f.excerpt : ""))];
     const href = URL.createObjectURL(new Blob([lines.join("\n")], {type:"text/markdown;charset=utf-8"}));
     const a = document.createElement("a"); a.href = href; a.download = "PREHLAD-LAWOSS.md"; a.click(); setTimeout(() => URL.revokeObjectURL(href), 1000);
   };
@@ -69,8 +80,8 @@ export function ClientFolderPanel({ root, projectId, workspaceId, client, genera
   useEffect(() => { const timer = setTimeout(() => setTerm(filter.trim()), 250); return () => clearTimeout(timer); }, [filter]);
   const matches = useQuery({queryKey:["client-intake-search", ...key, data?.run, term], enabled: !!term && data?.state === "ready",
     queryFn: ({signal}) => client.searchClientFolderIntake(workspaceId, data!.run, term, signal), retry:false});
-  const sources = term ? matches.data ?? [] : data?.sources ?? [];
-  const highlights = data?.sources.filter(f => f.excerpt && !/(^|\/)(agents|claude|gemini|matter|spis|client|klient)\.md$/iu.test(f.path)).slice(0,3) ?? [];
+  const sources = (term ? matches.data ?? [] : data?.sources ?? []).filter(f => !f.helper);
+  const highlights = data?.sources.filter(f => f.excerpt && !f.helper).slice(0,3) ?? [];
   const scanning = !query.error && (!data || data.state === "scanning");
   return <section aria-label={t("lawoss.lite.folder_sources", locale)} className="space-y-4 rounded-xl border border-border/60 bg-card p-4">
     <header className="flex flex-wrap items-center justify-between gap-2">
@@ -81,10 +92,11 @@ export function ClientFolderPanel({ root, projectId, workspaceId, client, genera
     {scanning && <p role="status">{label.scan}… {data?.files || ""}</p>}
     {data && <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{([[label.files, data.files], [label.indexed, data.indexed], [label.partial, data.partial], [label.skipped, data.skipped]] as const).map(([name, count]) =>
       <div key={name} className="rounded-lg bg-muted/40 px-3 py-2"><div className="text-lg font-semibold tabular-nums">{count}</div><span className="text-xs text-muted-foreground">{name}</span></div>)}</div>}
+    {(error || query.error || data?.state === "failed") && <p role="alert" className="text-sm text-destructive">{label.error} · {error || query.error?.message || data?.issues.at(-1)}</p>}
     {data?.state === "ready" && <>
       <p className="text-sm">{data.cases.length ? label.cases + " · " + data.cases.length + " / " + label.saved + " · " + data.registered : label.empty}</p>
-      {data.cases.length > data.registered && <Button size="sm" disabled={busy} onClick={async () => { setBusy(true); try { await save([]); } catch(e) { setError(String(e)); } finally { setBusy(false); } }}>{label.save} ({data.cases.length})</Button>}
-      {!!data.suggestions.length && <div className="space-y-2"><h3 className="text-sm font-medium">{label.issues}</h3>{data.suggestions.map(c => <div key={c.source} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 text-sm"><div className="min-w-0"><p>{c.title}</p><small className="break-all">{c.source}</small></div><Button size="sm" variant="outline" disabled={busy} onClick={async () => { setBusy(true); try { await save([c]); } catch(e) { setError(String(e)); } finally { setBusy(false); } }}>{label.save}</Button></div>)}</div>}
+      {data.cases.length > data.registered && <Button size="sm" disabled={busy} onClick={async () => { setBusy(true); try { await save([]); } catch(e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } }}>{label.save} ({data.cases.length})</Button>}
+      {!!data.suggestions.length && <div className="space-y-2"><h3 className="text-sm font-medium">{label.issues}</h3>{data.suggestions.map(c => <div key={c.source} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 text-sm"><div className="min-w-0"><p>{c.title}</p><small className="break-all">{c.source}</small></div><Button size="sm" variant="outline" disabled={busy} onClick={async () => { setBusy(true); try { await save([c]); } catch(e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } }}>{label.saveOne}</Button></div>)}</div>}
       {highlights.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{highlights.map(f => <button key={f.path} className="min-w-0 rounded-lg border border-border/60 p-3 text-left hover:bg-muted/40" onClick={() => onOpen({path:f.path,name:f.path.split("/").at(-1)!,kind:"file"})}><span className="block truncate text-sm font-semibold">{f.path.split("/").at(-1)}</span><span className="mt-1 line-clamp-3 block text-xs leading-relaxed text-muted-foreground">{f.excerpt}</span></button>)}</div>}
       <details className="border-t border-border/50 pt-3 text-sm"><summary className="cursor-pointer font-medium">{label.detail} ({data.files})</summary>
         <input type="search" maxLength={200} className="my-2 w-full rounded border px-2 py-1" aria-label={label.files} placeholder={label.files} value={filter} onChange={e => {setFilter(e.target.value); setShown(25);}}/>
@@ -99,6 +111,5 @@ export function ClientFolderPanel({ root, projectId, workspaceId, client, genera
         <Button size="sm" variant="ghost" nativeButton={false} render={<Link to={organizeFolderLink(root)}/>}><FolderTree/>{t("lawoss.lite.folder_organize",locale)}</Button></div>
     </>}
     {data?.issues.length ? <details className="text-xs"><summary>{label.issues} ({data.issues.length})</summary><ul>{data.issues.map((issue,i) => <li key={i}>{issue}</li>)}</ul></details> : null}
-    {(error || query.error || data?.state === "failed") && <p role="alert" className="text-sm text-destructive">{label.error} · {error || query.error?.message || data?.issues.at(-1)}</p>}
   </section>;
 }

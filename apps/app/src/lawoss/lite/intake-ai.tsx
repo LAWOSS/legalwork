@@ -79,7 +79,7 @@ export function IntakeAi({ client, workspaceId, projectId, data, generate, local
     <summary className="cursor-pointer font-medium">{label.analyze}</summary>
     {open && <div className="mt-3 space-y-3">
       {model ? <><p>{label.model} · {model.providerID} / {model.modelID}</p><fieldset disabled={working}><legend>{label.choose}</legend>
-        <div className="mt-2 max-h-40 overflow-auto">{data.sources.filter(f => f.hash && f.state !== "unreadable").map(f => <label key={f.path} className="flex items-start gap-2 py-1"><input type="checkbox" checked={paths.includes(f.path)} onChange={e => select(e.target.checked ? [...paths, f.path] : paths.filter(p => p !== f.path))}/><span className="break-all">{f.path}</span></label>)}</div></fieldset>
+        <div className="mt-2 max-h-40 overflow-auto">{data.sources.filter(f => f.hash && f.state !== "unreadable" && !f.helper).map(f => <label key={f.path} className="flex items-start gap-2 py-1"><input type="checkbox" checked={paths.includes(f.path)} onChange={e => select(e.target.checked ? [...paths, f.path] : paths.filter(p => p !== f.path))}/><span className="break-all">{f.path}</span></label>)}</div></fieldset>
         {!!profiles.data?.profiles.length && <label>{label.profile} <select value={profile} onChange={e => setProfile(e.target.value)}><option value="">…</option>{profiles.data.profiles.map(p => <option key={p.id} value={p.id}>{p.legalProfileId} · {p.scope.matterId}</option>)}</select></label>}
         {(profiles.data && !available || profiles.isError) && <p>{profiles.error?.message || label.noProfile}</p>}
         <Button size="sm" disabled={working || !paths.length || !available} onClick={() => void run()}>{label.start}</Button></> : <p>{label.noModel}</p>}

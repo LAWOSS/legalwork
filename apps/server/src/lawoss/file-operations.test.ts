@@ -1328,6 +1328,35 @@ test("folder intake registers six sourced cases on disk, and a repeat adds only 
   }
 });
 
+test("a case named after its own folder gets its card beside the documents, with the practice jurisdiction and language", async () => {
+  const { client, workspace, config } = await office();
+  const { officeProfilePath } = await import("./linked-folders.js");
+  await mkdir(join(officeProfilePath(config), ".."), { recursive: true });
+  await writeFile(officeProfilePath(config), JSON.stringify({ version: 1, lawyerName: "SYN", jurisdiction: "sk", language: "sk" }));
+  for (const folder of ["M001 Úhrada dodávok", join("Spisy", "Exekúcia Novák")]) {
+    await mkdir(join(client, folder), { recursive: true });
+    await writeFile(join(client, folder, "zmluva.txt"), "SYN zmluva");
+  }
+  const ops = [
+    { operation: "register_case", title: "M001  Úhrada dodávok", source: "M001 Úhrada dodávok/zmluva.txt" },
+    { operation: "register_case", title: "Exekúcia Novák", source: "Spisy/Exekúcia Novák/zmluva.txt" },
+    { operation: "register_case", title: "Iná vec z poznámok", source: "poznamky.txt" },
+  ];
+  const plan = await planFileOperations(config, workspace, ops);
+  expect((await applyFileOperations(config, workspace, ops, plan.operations, plan.revision)).complete).toBe(true);
+  const own = await readFile(join(client, "M001 Úhrada dodávok", "matter.md"), "utf8");
+  expect(own).toContain("jurisdiction: sk\nlanguage: sk\nstatus: aktívny");
+  expect(await readdir(join(client, "Spisy", "Exekúcia Novák"))).toContain("matter.md");
+  // Prípad bez vlastného priečinka ostáva v `Spisy/spis-…`.
+  expect((await readdir(join(client, "Spisy"))).filter(name => name.startsWith("spis-"))).toHaveLength(1);
+  expect((await planFileOperations(config, workspace, ops)).operations).toEqual([]);
+  // Priečinok, ktorý už má inú kartu, sa neprepíše.
+  await mkdir(join(client, "Stará vec"));
+  await writeFile(join(client, "Stará vec", "doklad.txt"), "SYN");
+  await writeFile(join(client, "Stará vec", "matter.md"), "---\ntype: spis\ntitle: Stará vec\n---\n");
+  await expect(planFileOperations(config, workspace, [{ operation: "register_case", title: "Stará vec", source: "Stará vec/doklad.txt" }])).rejects.toThrow();
+});
+
 test("folder intake reads an exact selected client, extracts Word and PDF without Markdown and reuses registered cases", async () => {
   const {config, client, other, workspace} = await office();
   const { FolderIntakes } = await import("./folder-intake.js");
@@ -1414,13 +1443,22 @@ test("folder intake suggests named client folders as cases and never its own OKF
   // Návrhy čakajú na potvrdenie advokáta: bez neho LAWOSS nič nezapíše.
   expect(state.cases).toEqual([]);
   await expect(readdir(join(client, "Spisy"))).resolves.toEqual(["Exekúcia Novák"]);
+  // Iný pracovný priestor (wiki po prvom spustení, iný klient) ani zmena poradia nesmú zneplatniť prečítaný priečinok.
+  config.workspaces.unshift({ ...workspace, id: "w_wiki", path: join(other, "wiki"), preset: "wiki" });
+  config.workspaces.reverse();
   const saved = await service.save(workspace, state.run, state.suggestions.filter(c => c.title === "Nájomná zmluva Bratislava"));
   expect(saved.cases.map(c => c.title)).toEqual(["Nájomná zmluva Bratislava"]);
   expect(saved.suggestions.map(c => c.title)).not.toContain("Nájomná zmluva Bratislava");
-  expect((await readdir(join(client, "Spisy"))).filter(name => name.startsWith("spis-"))).toHaveLength(1);
-  // Po obnovení sa zaevidovaný priečinok neponúka znova.
+  // Karta vznikne v priečinku s dokumentmi, nie v novom priečinku vedľa nich: prípad je v zozname raz.
+  expect((await readdir(join(client, "Spisy"))).filter(name => name.startsWith("spis-"))).toEqual([]);
+  const ownCard = await readFile(join(client, "Nájomná zmluva Bratislava", "matter.md"), "utf8");
+  expect(ownCard).toContain('title: "Nájomná zmluva Bratislava"');
+  expect(ownCard).toContain('source: "Nájomná zmluva Bratislava/Zmluva.docx"');
+  // Po obnovení sa zaevidovaný priečinok neponúka znova a ostáva medzi zaevidovanými.
   service.start(workspace, true);
   const refreshed = await service.settled(workspace);
+  expect(refreshed.cases.map(c => c.title)).toEqual(["Nájomná zmluva Bratislava"]);
+  expect(refreshed.registered).toBe(1);
   expect(refreshed.suggestions.map(c => c.title)).not.toContain("Nájomná zmluva Bratislava");
   expect(refreshed.suggestions.map(c => c.title)).toContain("Spor o vrátenie zálohy 2025");
   // Ani podľa obsahu sa z už zaevidovaného priečinka nenavrhuje ďalší prípad.
