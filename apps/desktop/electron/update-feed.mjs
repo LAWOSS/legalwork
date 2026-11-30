@@ -266,9 +266,9 @@ export async function resolveGitHubAppFeed({
     const publishedForPlatform = Boolean(
       selectAppRelease(releases, { platform, arch, currentVersion: "0.0.0", channel }),
     );
-    const error = new Error("No suitable published LAWOSS app release is available");
-    error.code = publishedForPlatform ? "UP_TO_DATE" : "NO_SUITABLE_RELEASE";
-    throw error;
+    throw Object.assign(new Error("No suitable published LAWOSS app release is available"), {
+      code: publishedForPlatform ? "UP_TO_DATE" : "NO_SUITABLE_RELEASE",
+    });
   }
   return selected;
 }

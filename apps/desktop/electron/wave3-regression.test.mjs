@@ -30,7 +30,7 @@ test("resolveGitHubAppFeed marks already-latest stable releases with UP_TO_DATE 
       channel: "stable",
       fetch,
     }),
-    (err) => err instanceof Error && err.code === "UP_TO_DATE",
+    (err) => err instanceof Error && /** @type {Error & { code?: string }} */ (err).code === "UP_TO_DATE",
   );
 
   const outcome = await checkForUpdatesWithFeedFallback(
