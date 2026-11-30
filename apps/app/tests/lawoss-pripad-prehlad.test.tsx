@@ -206,6 +206,14 @@ describe("stránka prípadu: prehľad hore, zachované pravidlá", () => {
     expect(pills).toContain("against: Partner 001, s. r. o.");
   });
 
+  test("hlavička: „against“ len pri konaní; vec bez súdu a bez pohľadu konania má „other party“", () => {
+    const { court: _court, ...noCourt } = matter;
+    const pills = (out: string) => out.slice(out.indexOf("lw-pripad-pills"), out.indexOf("</header>"));
+    const corporate = pills(page({ matter: { ...noCourt, matterKind: "advisory" } }));
+    expect(corporate).toContain("other party: Partner 001, s. r. o.");
+    expect(corporate).not.toContain("against:");
+  });
+
   test("poradie: dlaždice, os, stĺpce a rozhovory nad záložkami a evidenciou; pole chatu na konci", () => {
     const out = page({ conversations: [{ workspaceId: "w", id: "s1", title: "Odpoveď", updated: 1 }] });
     const at = (needle: string) => out.indexOf(needle);

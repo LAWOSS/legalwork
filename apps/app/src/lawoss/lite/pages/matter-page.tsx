@@ -350,6 +350,8 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
   const olderTimeline = recentPast < 0 ? [] : timeline.slice(recentPast + 1 + TIMELINE_PAST_LIMIT);
   const kind = headerKind(views, matter);
   const against = counterparty(cockpit?.parties ?? []);
+  // „proti“ len pri konaní (rodina pohľadu alebo evidovaný súd); korporátna vec a poradenstvo majú „druhú stranu“.
+  const dispute = Boolean(matter.court) || (views?.blocks.some((block) => block.family === "procedural") ?? false);
 
   return (
     <div className="lw-matter lw-pripad" data-lawoss-lite="matter" data-dragging={dragging || undefined}
@@ -374,7 +376,7 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
             {matter.matterRef}<span className="lw-matter-copy-state" aria-live="polite">{copied === "ok" ? text("copied") : copied === "failed" ? text("copy_failed") : ""}</span>
           </button> : null}
           {matter.court ? <span className="lw-dnes-pill">{matter.court}</span> : null}
-          {against ? <span className="lw-dnes-pill" data-lawoss-matter-against="">{text("pripad_against", { name: against })}</span> : null}
+          {against ? <span className="lw-dnes-pill" data-lawoss-matter-against="">{text(dispute ? "pripad_against" : "card_other_party", { name: against })}</span> : null}
         </p>
       </header>
 
