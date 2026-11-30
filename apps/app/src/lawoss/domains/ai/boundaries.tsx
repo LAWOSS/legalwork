@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { OnboardingReturnLink } from "../onboarding/wizard/return-link";
 import type { AiBoundaries } from "@legalwork/types/ai-governance";
 import { Switch } from "@/components/ui/switch";
@@ -80,10 +80,15 @@ export function AiBoundariesRow({locale}: {locale: Language}) {
   const boundaries = useAiBoundaries();
   const [busy, setBusy] = useState(false), [failed, setFailed] = useState(false), [loadFailed, setLoadFailed] = useState(false);
   const [confirmingRepair, setConfirmingRepair] = useState(false), [repairFailed, setRepairFailed] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
   useEffect(() => {
     let active = true;
     void resolveLegalworkConnection().then(async current => {
-      if (!current.normalizedBaseUrl) return;
+      if (!current.normalizedBaseUrl) {
+        if (active) setLoadFailed(true);
+        return;
+      }
       if (active) setConnection(current);
       const view = await createAiGuidanceClient(current).aiGovernance();
       if (active) publishAiBoundaries(view.boundaries);
@@ -91,16 +96,33 @@ export function AiBoundariesRow({locale}: {locale: Language}) {
     return () => {active = false;};
   }, []);
   const change = async (enforced: boolean) => {
-    if (!connection) return;
+    if (!connection || busy) return;
     setBusy(true); setFailed(false);
-    try {publishAiBoundaries(await saveAiBoundaries(connection, enforced)); setLoadFailed(false);}
-    catch {setFailed(true);} finally {setBusy(false);}
+    try {
+      const next = await saveAiBoundaries(connection, enforced);
+      publishAiBoundaries(next);
+      if (mountedRef.current) setLoadFailed(false);
+    } catch {
+      if (mountedRef.current) setFailed(true);
+    } finally {
+      if (mountedRef.current) setBusy(false);
+    }
   };
   const repair = async () => {
-    if (!connection) return;
+    if (!connection || busy) return;
     setBusy(true); setRepairFailed(false); setFailed(false);
-    try {publishAiBoundaries(await repairDamagedAiBoundaries(connection)); setConfirmingRepair(false); setLoadFailed(false);}
-    catch {setRepairFailed(true);} finally {setBusy(false);}
+    try {
+      const next = await repairDamagedAiBoundaries(connection);
+      publishAiBoundaries(next);
+      if (mountedRef.current) {
+        setConfirmingRepair(false);
+        setLoadFailed(false);
+      }
+    } catch {
+      if (mountedRef.current) setRepairFailed(true);
+    } finally {
+      if (mountedRef.current) setBusy(false);
+    }
   };
   // C1: kto prišiel zo sprievodcu („Pripojiť poskytovateľa“), má hore cestu späť do nastavenia praxe.
   return <>

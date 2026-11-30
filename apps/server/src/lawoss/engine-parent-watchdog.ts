@@ -15,9 +15,10 @@ import { spawn, type ChildProcess } from "node:child_process";
  */
 const WATCHDOG_SCRIPT = [
   "read _ignored",
-  'kill -TERM "$1" 2>/dev/null || exit 0',
+  'kill -TERM "-$1" 2>/dev/null || kill -TERM "$1" 2>/dev/null || exit 0',
   'sleep "$2"',
   'pkill -KILL -P "$1" 2>/dev/null',
+  'kill -KILL "-$1" 2>/dev/null',
   'kill -KILL "$1" 2>/dev/null',
   "exit 0",
 ].join("\n");

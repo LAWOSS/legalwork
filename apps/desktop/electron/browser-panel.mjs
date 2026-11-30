@@ -32,6 +32,7 @@ export function createBrowserPanel(options) {
   const capture = createBrowserCaptureQueue();
   const automationBroker = createBrowserAutomationBroker({ authorize: authorizeBrowserAutomation, capture });
   const proxyState = { current: null };
+  const proxyAttempts = new Map();
   const panels = new Map();
   let autofillPreload;
   const nativeHost = options.resolveEngine ? createNativeBrowserHost({ ...options, capture, partition: BROWSER_SESSION_PARTITION,
@@ -39,10 +40,24 @@ export function createBrowserPanel(options) {
     sessionError: (owner, context, error) => owner.webContents.send("legalwork:browser:error", { sessionId: context.sessionId, error }),
   }) : null;
   app.once("will-quit", () => { destroy(); void automationBroker.close(); void nativeHost?.dispose(); });
-  app.on("login", (event, _webContents, _details, authInfo, callback) => {
-    if (!authInfo?.isProxy || !proxyState.current?.username) return;
+  app.on("login", (event, webContents, details, authInfo, callback) => {
+    const activeProxy = proxyState.current;
+    if (!authInfo?.isProxy || !activeProxy?.username) return;
+    if (webContents?.session !== options.session.fromPartition(BROWSER_SESSION_PARTITION)) return;
+    if (String(authInfo.host ?? "").toLowerCase() !== String(activeProxy.host ?? "").toLowerCase()) return;
+    if (Number(authInfo.port) !== Number(activeProxy.port)) return;
     event.preventDefault();
-    callback(proxyState.current.username, proxyState.current.password);
+    const key = `${details?.url ?? ""}|${authInfo.host}:${authInfo.port}`;
+    const now = Date.now();
+    const entry = proxyAttempts.get(key);
+    const count = entry && (now - entry.at < 15_000) ? entry.count + 1 : 1;
+    proxyAttempts.set(key, { count, at: now });
+    if (proxyAttempts.size > 64) proxyAttempts.delete(proxyAttempts.keys().next().value);
+    if (count > 2) {
+      callback();
+      return;
+    }
+    callback(activeProxy.username, activeProxy.password);
   });
 
   function panelFor(owner) {
@@ -615,6 +630,8 @@ function createWindowBrowserPanel({ app, BaseWindow, WebContentsView, clipboard,
     const scheme = url.protocol.replace(/:$/, "").toLowerCase();
     return {
       rules: `${scheme}://${url.hostname}:${url.port}`,
+      host: url.hostname,
+      port: Number(url.port),
       username: decodeURIComponent(url.username),
       password: decodeURIComponent(url.password),
     };

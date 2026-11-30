@@ -81,7 +81,16 @@ async function writeJsonFileAtomic(outputPath, value) {
   const tempPath = `${outputPath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
   try {
     await writeFile(tempPath, content, "utf8");
-    await rename(tempPath, outputPath);
+    const retryable = new Set(["EPERM", "EACCES", "EBUSY"]);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await rename(tempPath, outputPath);
+        break;
+      } catch (error) {
+        if (!retryable.has(error?.code) || attempt >= 4) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
+      }
+    }
   } finally {
     await rm(tempPath, { force: true });
   }

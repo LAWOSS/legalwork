@@ -8,6 +8,7 @@ import { installedSkillName } from "../lawoss/skill-reference.js";
 import { dirname, isAbsolute, join, posix } from "node:path";
 import { realpath } from "node:fs/promises";
 import { listSkills } from "../skills.js";
+import { usesExternalWorkspaceAppFiles, workspaceAppFilesRoot } from "../lawoss/workspace-app-files.js";
 import { globalOpencodeConfigDir } from "../workspace-files.js";
 import { ApprovalService } from "../approvals.js";
 import { onOrgPolicyChange } from "../org-policy.js";
@@ -184,7 +185,7 @@ export class AgentSandboxService {
           ...(nestedClient ? [{ permission: "external_directory", pattern: nestedClient, override: "ask" as const }] : []),
         ], `Run this command on this computer?\n\n${command.command}\n\nSandboxing is off, so this one approval covers everything the command does: reading and changing files, contacting websites and accessing folders outside the project.`, [workspace.path], { command: command.command, hostWide: true, ...(nestedClient ? { otherClientFolder: nestedClient } : {}) });
         if (command.skills?.length) {
-          const skills = await listSkills(workspace.path, true);
+          const skills = await listSkills(workspaceAppFilesRoot(this.config, workspace), true);
           for (const reference of command.skills) {
             const name = installedSkillName(reference); // LAWOSS (#438)
             const skill = skills.find(item => item.name === name);
@@ -223,7 +224,7 @@ export class AgentSandboxService {
       const mounts: SandboxMount[] = sources.map((source, index) => ({ source,
         target: index === 0 ? "/workspace" : `/authorized/${index - 1}`, writable: command.write }));
       if (command.skills?.length) {
-        const installed = await listSkills(workspace.path, true);
+        const installed = await listSkills(workspaceAppFilesRoot(this.config, workspace), true);
         for (const [index, reference] of command.skills.entries()) {
           const name = installedSkillName(reference); // LAWOSS (#438)
           const skill = installed.find((item) => item.name === name);
@@ -250,9 +251,13 @@ export class AgentSandboxService {
       // Only explicitly selected skill packages get this exception. Resolve
       // the parent first so a redirected skills folder cannot expose secrets.
       const sharedSkillsRoot = join(await canonicalFolderPath(globalOpencodeConfigDir()), "skills");
+      const externalSkillsRoot = usesExternalWorkspaceAppFiles(workspace)
+        ? join(await canonicalFolderPath(workspaceAppFilesRoot(this.config, workspace)), ".opencode", "skills")
+        : null;
       for (const mount of wikiMounts) {
         const sharedSkill = mount.target.startsWith("/skills/") && mount.source !== sharedSkillsRoot && within(sharedSkillsRoot, mount.source);
-        const protectedPaths = wikiContentPath(wikiPolicy, mount.source) ? [] : sharedSkill ? privateRoots : wikiPolicy.runtimeRoots;
+        const externalWorkspaceSkill = Boolean(externalSkillsRoot && mount.target.startsWith("/skills/") && mount.source !== externalSkillsRoot && within(externalSkillsRoot, mount.source));
+        const protectedPaths = wikiContentPath(wikiPolicy, mount.source) ? [] : externalWorkspaceSkill ? [wikiStore.baseDir] : sharedSkill ? privateRoots : wikiPolicy.runtimeRoots;
         const checked = await validateMounts([{ ...mount, target: "/workspace" }], protectedPaths);
         safeMounts.push({ ...checked[0], target: mount.target });
       }

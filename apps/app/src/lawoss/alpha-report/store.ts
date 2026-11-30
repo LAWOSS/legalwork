@@ -23,8 +23,11 @@ export const alphaReportStore = {
   attachHost() {
     hosts += 1;
     return () => {
-      hosts -= 1;
-      if (!hosts) session = null;
+      hosts = Math.max(0, hosts - 1);
+      if (!hosts && session) {
+        session = null;
+        emit();
+      }
     };
   },
 };
@@ -33,6 +36,7 @@ export type OpenAlphaReportDeps = {
   desktop: boolean;
   prepare: () => Promise<AlphaReportSession>;
   openWeb: () => Promise<unknown>;
+  discard?: (id: number) => Promise<unknown>;
 };
 
 /** `window`: okno v appke; `web`: webový formulár; `failed`: nepodarilo sa ani jedno. */
@@ -43,7 +47,12 @@ export async function openAlphaReport(deps: OpenAlphaReportDeps): Promise<"windo
   }
   opening = true;
   try {
-    session = await deps.prepare();
+    const prepared = await deps.prepare();
+    if (!hosts) {
+      void deps.discard?.(prepared.id).catch(() => undefined);
+      try { await deps.openWeb(); return "web"; } catch { return "failed"; }
+    }
+    session = prepared;
     emit();
     return "window";
   } catch {

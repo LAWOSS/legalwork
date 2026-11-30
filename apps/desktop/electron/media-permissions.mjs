@@ -3,9 +3,19 @@ export function configureFakeMediaForTests(app, enabled) {
   app.commandLine.appendSwitch("use-fake-device-for-media-stream");
 }
 
+const ALLOWED_APP_PERMISSIONS = new Set([
+  "clipboard-read",
+  "clipboard-sanitized-write",
+  "fullscreen",
+  "notifications",
+  "window-management",
+  "pointerLock",
+]);
+
 function isLocalRendererOrigin(origin) {
   const value = String(origin ?? "").trim();
-  if (!value || value === "file://") return true;
+  if (!value) return false;
+  if (value === "file://") return true;
   try {
     const url = new URL(value);
     return url.protocol === "file:" || url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "[::1]";
@@ -14,11 +24,16 @@ function isLocalRendererOrigin(origin) {
   }
 }
 
-function shouldAllowMainWindowPermission(input) {
-  const { webContents, permission, origin, details, mainWindow, isLoopbackCaptureArmed } = input;
-  if (!mainWindow || !webContents || webContents.id !== mainWindow.webContents.id) return false;
+export function shouldAllowMainWindowPermission(input) {
+  const { webContents, permission, origin, details, mainWindow, isAppWebContents, isLoopbackCaptureArmed } = input;
+  const owned = typeof isAppWebContents === "function"
+    ? isAppWebContents(webContents)
+    : Boolean(mainWindow && !mainWindow.isDestroyed() && webContents && webContents.id === mainWindow.webContents.id);
+  if (!owned) return false;
   if (!isLocalRendererOrigin(origin)) return false;
-  if (permission !== "media" && permission !== "audioCapture") return true;
+  if (permission !== "media" && permission !== "audioCapture") {
+    return ALLOWED_APP_PERMISSIONS.has(permission);
+  }
   // The Recorder's system-audio capture goes through getDisplayMedia, whose
   // permission request includes "video" — allow it only while the recorder
   // has armed a loopback capture (see audio/loopback.mjs), so ordinary web
@@ -32,6 +47,7 @@ function shouldAllowMainWindowPermission(input) {
 
 export function installMediaPermissionHandlers(session, getMainWindow, options = {}) {
   const isLoopbackCaptureArmed = options.isLoopbackCaptureArmed;
+  const isAppWebContents = options.isAppWebContents;
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
     callback(shouldAllowMainWindowPermission({
       webContents,
@@ -39,6 +55,7 @@ export function installMediaPermissionHandlers(session, getMainWindow, options =
       origin: details?.requestingUrl,
       details: details ?? {},
       mainWindow: getMainWindow(),
+      isAppWebContents,
       isLoopbackCaptureArmed,
     }));
   });
@@ -49,6 +66,7 @@ export function installMediaPermissionHandlers(session, getMainWindow, options =
       origin: requestingOrigin,
       details: details ?? {},
       mainWindow: getMainWindow(),
+      isAppWebContents,
       isLoopbackCaptureArmed,
     })
   ));

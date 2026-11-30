@@ -35,6 +35,7 @@ export async function requestAlphaReport(locale: Language): Promise<void> {
     desktop: isDesktopRuntime(),
     prepare: () => desktopBridge.lawossAlphaReportPrepare(),
     openWeb: () => isDesktopRuntime() ? desktopBridge.lawossAlphaReportOpenWeb() : openDesktopUrl(feedbackPageUrl(locale)),
+    discard: (id) => desktopBridge.lawossAlphaReportDiscard({ id }),
   });
   if (result === "web") toast.success(t("lawoss.lite.report_opened", locale, { url: feedbackPageUrl(locale).replace(/^https?:\/\//, "") }));
   if (result === "failed") toast.error(t("lawoss.lite.report_failed", locale, { url: feedbackPageUrl(locale).replace(/^https?:\/\//, "") }));
@@ -76,6 +77,9 @@ function AlphaReportDialog({ session, locale }: { session: AlphaReportSession; l
   const [preview, setPreview] = useState<PreviewState>({ status: "idle" });
   const [showPreview, setShowPreview] = useState(false);
   const [send, setSend] = useState<SendState>({ status: "editing" });
+  const [saving, setSaving] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
   const outcomeRef = useRef<HTMLDivElement>(null);
   // Výsledok (chyba, uložené hlásenie) je na konci formulára; posunie sa do zorného poľa.
   useEffect(() => { if (send.status === "failed" || send.status === "saved") outcomeRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [send]);
@@ -86,18 +90,22 @@ function AlphaReportDialog({ session, locale }: { session: AlphaReportSession; l
   };
   const bug = form.kind === "chyba";
   const busy = send.status === "sending";
-  const close = () => { if (!busy) closeAlphaReport((id) => desktopBridge.lawossAlphaReportDiscard({ id })); };
+  const close = () => { if (!busy && !saving) closeAlphaReport((id) => desktopBridge.lawossAlphaReportDiscard({ id })); };
 
   const loadPreview = async () => {
     setShowPreview(true);
     if (preview.status === "ready" || preview.status === "loading") return;
     setPreview({ status: "loading" });
-    try { setPreview({ status: "ready", preview: await desktopBridge.lawossAlphaReportPreview({ id: session.id }) }); }
-    catch { setPreview({ status: "failed" }); }
+    try {
+      const next = await desktopBridge.lawossAlphaReportPreview({ id: session.id });
+      if (mountedRef.current) setPreview({ status: "ready", preview: next });
+    } catch {
+      if (mountedRef.current) setPreview({ status: "failed" });
+    }
   };
 
   const submit = async () => {
-    if (!canSubmitReport(form) || busy) return;
+    if (!canSubmitReport(form) || busy || saving) return;
     setSend({ status: "sending" });
     try {
       const result = await desktopBridge.lawossAlphaReportSubmit({ id: session.id, report: toReport(form) });
@@ -106,18 +114,22 @@ function AlphaReportDialog({ session, locale }: { session: AlphaReportSession; l
         closeAlphaReport(async () => undefined);
         return;
       }
-      setSend({ status: "failed", code: result.code });
+      if (mountedRef.current) setSend({ status: "failed", code: result.code });
     } catch {
-      setSend({ status: "failed", code: "unknown" });
+      if (mountedRef.current) setSend({ status: "failed", code: "unknown" });
     }
   };
 
   const save = async () => {
+    if (saving || busy) return;
+    setSaving(true);
     try {
       const { path } = await desktopBridge.lawossAlphaReportSave({ id: session.id, report: toReport(form) });
-      if (path) setSend({ status: "saved", path });
+      if (path && mountedRef.current) setSend({ status: "saved", path });
     } catch {
       toast.error(t("lawoss.report.save_failed", locale));
+    } finally {
+      if (mountedRef.current) setSaving(false);
     }
   };
   const openWeb = () => { void desktopBridge.lawossAlphaReportOpenWeb().catch(() => toast.error(t("lawoss.lite.report_failed", locale, { url: feedbackPageUrl(locale).replace(/^https?:\/\//, "") }))); };
@@ -195,7 +207,7 @@ function AlphaReportDialog({ session, locale }: { session: AlphaReportSession; l
               <strong className="font-medium">{t("lawoss.report.failed_title", locale)}</strong>
               <span>{t(reportErrorKey(send.code), locale)}</span>
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={() => void save()} data-lawoss-report-action="save">{t("lawoss.report.save", locale)}</Button>
+                <Button variant="outline" size="sm" disabled={saving || busy} onClick={() => void save()} data-lawoss-report-action="save">{t("lawoss.report.save", locale)}</Button>
                 <Button variant="outline" size="sm" onClick={openWeb} data-lawoss-report-action="web">{t("lawoss.report.open_web", locale)}</Button>
               </div>
             </div>
@@ -209,8 +221,8 @@ function AlphaReportDialog({ session, locale }: { session: AlphaReportSession; l
           </div>
         </div>
         <DialogFooter className="mx-0 mb-0">
-          <Button variant="outline" onClick={close} disabled={busy}>{t("lawoss.report.cancel", locale)}</Button>
-          <Button onClick={() => void submit()} disabled={!canSubmitReport(form) || busy} data-lawoss-report-action="send">
+          <Button variant="outline" onClick={close} disabled={busy || saving}>{t("lawoss.report.cancel", locale)}</Button>
+          <Button onClick={() => void submit()} disabled={!canSubmitReport(form) || busy || saving} data-lawoss-report-action="send">
             {busy ? t("lawoss.report.sending", locale) : t("lawoss.report.send", locale)}
           </Button>
         </DialogFooter>

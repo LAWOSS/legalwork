@@ -56,8 +56,22 @@ export async function stageSelectedOpencodeEngine({ binary, directory, target })
       await copyFile(path.join(source.directory, name), path.join(temporary, name));
     }
     await verifyInstalledDerivativeEngine({ distribution: selected, directory: temporary, target });
-    try { await rename(temporary, directory); }
-    catch (error) { if (!["EEXIST", "ENOTEMPTY"].includes(error.code)) throw error; }
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        await rename(temporary, directory);
+        break;
+      } catch (error) {
+        if (["EEXIST", "ENOTEMPTY"].includes(error.code)) break;
+        if (["EPERM", "EACCES", "EBUSY"].includes(error.code)) {
+          if (await lstat(directory).then(stat => stat.isDirectory()).catch(() => false)) break;
+          if (attempt < 3) {
+            await new Promise(resolve => setTimeout(resolve, 50 * (attempt + 1)));
+            continue;
+          }
+        }
+        throw error;
+      }
+    }
     await verifyInstalledDerivativeEngine({ distribution: selected, directory, target });
     return stagedPath;
   } finally {

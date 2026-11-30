@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +22,7 @@ async function waitDead(pid: number, ms: number) {
 }
 
 // Falošný engine: spustí jedného potomka (ako MCP), PID oboch zapíše do súboru.
-async function scenario(ignoreTerm: boolean) {
+async function scenario(ignoreTerm: boolean, shellBin?: string) {
   const root = await mkdtemp(join(tmpdir(), "lawoss-engine-watchdog-"));
   roots.push(root);
   const engine = join(root, "engine.mjs");
@@ -38,7 +39,13 @@ setInterval(() => {}, 1000);
 import { spawn } from "node:child_process";
 import { watchEngineParent } from ${JSON.stringify(join(import.meta.dir, "engine-parent-watchdog.ts"))};
 const engine = spawn(process.execPath, [${JSON.stringify(engine)}, ${JSON.stringify(join(root, "pids.json"))}], { stdio: "ignore" });
-watchEngineParent(engine, { graceSeconds: 1 });
+const shellOverride = ${JSON.stringify(shellBin ?? null)};
+watchEngineParent(engine, {
+  graceSeconds: 1,
+  ...(shellOverride ? {
+    spawnProcess: ((command: string, args: string[], options: object) => spawn(command === "/bin/sh" ? shellOverride : command, args, options)) as typeof spawn,
+  } : {}),
+});
 setInterval(() => {}, 1000);
 `);
   const parent = Bun.spawn([process.execPath, main], { stdio: ["ignore", "ignore", "inherit"] });
@@ -94,4 +101,20 @@ test("na Windows strážca nevznikne", () => {
   const watchdog = watchEngineParent({ pid: 123, once: () => undefined } as never, { platform: "win32", spawnProcess: (() => { spawned = true; }) as never });
   expect(spawned).toBe(false);
   watchdog.stop();
+});
+
+test.skipIf(!posix || !existsSync("/bin/dash"))("dash /bin/sh korektne ukončí engine aj pri ignorovaní SIGTERM", async () => {
+  const termRun = await scenario(false, "/bin/dash");
+  await delay(200);
+  termRun.parent.kill("SIGKILL");
+  expect(await waitDead(termRun.ids.engine, 3000)).toBe(true);
+  expect(await waitDead(termRun.ids.mcp, 3000)).toBe(true);
+
+  const killRun = await scenario(true, "/bin/dash");
+  await delay(200);
+  killRun.parent.kill("SIGKILL");
+  await delay(400);
+  expect(alive(killRun.ids.engine)).toBe(true);
+  expect(await waitDead(killRun.ids.engine, 4000)).toBe(true);
+  expect(await waitDead(killRun.ids.mcp, 2000)).toBe(true);
 });
