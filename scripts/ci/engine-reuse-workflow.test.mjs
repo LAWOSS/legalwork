@@ -99,6 +99,33 @@ test('only approved dispatches or operator branch creations for that SHA use the
 
 });
 
+test('RAM and native ISIR only use the isolated Mac on the reviewed acceptance push', () => {
+  const jobs = workflow('ci-desktop-packaging').jobs;
+  const sha = 'a'.repeat(40);
+  const event = { repository: 'Omni-Legal-Products/lawoss', event_name: 'push', event: { created: true },
+    ref: `refs/heads/ci/local-macos/pr-636/${sha}`, sha, run_id: 23, run_attempt: 2 };
+  function select(expression, { github = event, os = 'macos-15', approved = sha } = {}) {
+    if (!expression.startsWith('${{')) return expression;
+    const evaluate = Function('matrix', 'github', 'vars', 'startsWith', 'endsWith', 'format', 'fromJSON',
+      `return (${expression.slice(3, -2)});`);
+    const format = (template, ...values) => template.replace(/\{(\d+)\}/g, (_, i) => values[i]).replaceAll('{{', '{').replaceAll('}}', '}');
+    return evaluate({ os }, github, { LAWOSS_LOCAL_MAC_SHA: approved }, (s, prefix) => s.startsWith(prefix),
+      (s, suffix) => s.endsWith(suffix), format, JSON.parse);
+  }
+  for (const [id, lane] of [['memory-budget', 'ram'], ['isir-native', 'isir']]) {
+    const expr = jobs[id]['runs-on'];
+    assert.deepEqual(select(expr), { group: 'lawoss-macos-isolated', labels: `lawoss-${sha}-23-2-${lane}` });
+    for (const change of [{ event_name: 'workflow_dispatch' }, { event_name: 'pull_request' }, { event: { created: false } },
+      { ref: 'refs/heads/dev' }, { ref: 'refs/heads/ci/local-macos/pr-636/wrong' }, { repository: 'fork/lawoss' }]) {
+      assert.equal(select(expr, { github: { ...event, ...change } }), 'macos-15');
+    }
+    assert.equal(select(expr, { approved: '' }), 'macos-15');
+  }
+  for (const os of ['ubuntu-latest', 'windows-2022', 'windows-11-arm']) assert.equal(select(jobs['isir-native']['runs-on'], { os }), os);
+  assert.equal(jobs['isir-native']['continue-on-error'], true);
+  assert.equal(jobs['memory-budget']['continue-on-error'], undefined);
+});
+
 test('existing required check names fail if units or a selected engine build fail', () => {
   const gate = workflow('ci-tests').jobs['legalwork-tests'];
   // Ruleset vyžaduje `legalwork-tests (macos-15)`; matrix.os je meno checku.

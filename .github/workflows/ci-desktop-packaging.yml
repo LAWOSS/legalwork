@@ -240,7 +240,12 @@ jobs:
           (needs.sandbox-runtime.result == 'success' || (inputs.runtime_provided && needs.sandbox-runtime.result == 'skipped')) &&
           (needs.opencode-engine.result == 'success' || (inputs.derivative-manifest-sha256 != '' && needs.opencode-engine.result == 'skipped')) }}
     continue-on-error: true
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ matrix.os == 'macos-15' && github.event_name == 'push' && github.event.created &&
+          startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)) &&
+          github.repository == 'Omni-Legal-Products/lawoss' && vars.LAWOSS_LOCAL_MAC_SHA == github.sha &&
+          fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-isir"}}',
+          github.sha, github.run_id, github.run_attempt)) || matrix.os }}
     timeout-minutes: 100
     strategy:
       fail-fast: false
@@ -349,7 +354,12 @@ jobs:
       ${{ !inputs.windows-only && !github.event.deleted && !cancelled() &&
           (needs.sandbox-runtime.result == 'success' || (inputs.runtime_provided && needs.sandbox-runtime.result == 'skipped')) &&
           (needs.opencode-engine.result == 'success' || (inputs.derivative-manifest-sha256 != '' && needs.opencode-engine.result == 'skipped')) }}
-    runs-on: macos-15
+    runs-on: >-
+      ${{ github.event_name == 'push' && github.event.created &&
+          startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)) &&
+          github.repository == 'Omni-Legal-Products/lawoss' && vars.LAWOSS_LOCAL_MAC_SHA == github.sha &&
+          fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-ram"}}',
+          github.sha, github.run_id, github.run_attempt)) || 'macos-15' }}
     timeout-minutes: 60
     defaults:
       run:

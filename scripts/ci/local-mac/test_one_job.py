@@ -124,6 +124,26 @@ class LockedPushTest(unittest.TestCase):
             with self.subTest(key=key), patch.object(worker, "api", side_effect=self.refs.__getitem__), self.assertRaises(RuntimeError):
                 worker.admit(self.job, {**self.run, key: bad}, SHA)
 
+    def test_ram_and_isir_require_their_exact_locked_push_job(self):
+        path = ".github/workflows/ci-desktop-packaging.yml"
+        run = {**self.run, "path": path}
+        jobs = {"ram": "RAM budget 2 GB (macos-15)", "isir": "Native ISIR (macos-15, nepovinné)"}
+        for lane, name in jobs.items():
+            label = f"lawoss-{SHA}-10-2-{lane}"
+            job = {**self.job, "name": name, "labels": [label]}
+            with self.subTest(lane=lane), patch.object(worker, "api", side_effect=self.refs.__getitem__):
+                self.assertEqual(worker.admit(job, run, SHA), label)
+                for invalid in [self.run, {**run, "event": "workflow_dispatch"}, {**run, "event": "pull_request"}]:
+                    with self.assertRaises(RuntimeError):
+                        worker.admit(job, invalid, SHA)
+                with self.assertRaises(RuntimeError):
+                    worker.admit({**job, "name": "Package and launch (macos-15)"}, run, SHA)
+                self.group["selected_workflows"] = [self.pin]
+                with self.assertRaises(RuntimeError):
+                    worker.group_for_job(run, SHA, lane)
+                self.group["selected_workflows"] = [f"{worker.REPO}/{path}@refs/heads/{self.branch}"]
+                self.assertEqual(worker.group_for_job(run, SHA, lane), 3)
+
     def test_lock_current_tip_and_both_pr_repositories_are_required(self):
         for path, replacement in [
             (self.protection, {}), (self.protection, {"lock_branch": {"enabled": True}}),
