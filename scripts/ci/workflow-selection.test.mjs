@@ -62,6 +62,14 @@ test('failed prerequisites cannot become successful selected-check summaries', (
   assert.throws(() => run({ build: { result: 'cancelled' } }));
 });
 
+test('Windows ARM64 runtime and packaging install Bun without restoring a drive-specific cache', () => {
+  const desktop = workflow('ci-desktop-packaging').jobs;
+  for (const job of [workflow('sandbox-runtime').jobs.runtime, desktop['package-smoke'], desktop['isir-native']]) {
+    const setup = job.steps.find(step => step.uses?.startsWith('oven-sh/setup-bun@'));
+    assert.equal(setup.with['no-cache'], "${{ matrix.os == 'windows-11-arm' }}");
+  }
+});
+
 test('Windows archive acceptance consumes its existing runtime and selects only Windows desktop jobs', () => {
   const { jobs } = workflow('ci-desktop-packaging');
   const acceptance = main.jobs['windows-desktop-acceptance'];
