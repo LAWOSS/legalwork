@@ -1,6 +1,8 @@
 import copy
 import importlib.util
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.parse import quote
@@ -9,6 +11,19 @@ spec = importlib.util.spec_from_file_location("worker", Path(__file__).with_name
 worker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(worker)
 SHA = "a" * 40
+
+
+class RunnerEnvironmentTest(unittest.TestCase):
+    def test_guest_runner_exposes_homebrew_after_system_tools(self):
+        with tempfile.TemporaryDirectory() as home:
+            runner = Path(home, "lawoss-runner")
+            runner.mkdir()
+            stub = runner / "run.sh"
+            stub.write_text('#!/bin/bash\nprintf "%s\\n" "$PATH"\n')
+            stub.chmod(0o700)
+            result = subprocess.run(["/bin/bash", "-c", worker.START], input="test-job\n", text=True,
+                                    env={"HOME": home, "PATH": "/untrusted"}, capture_output=True, check=True)
+            self.assertEqual(result.stdout.strip(), "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin")
 
 
 class AdmissionTest(unittest.TestCase):
