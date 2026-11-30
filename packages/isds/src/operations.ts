@@ -1,0 +1,222 @@
+import { MAX_FILE_NAME_LENGTH, MAX_MESSAGE_BYTES, attachmentFormat, safeAttachmentName } from "./attachments.js";
+import type { OperationName } from "./endpoints.js";
+import { fail } from "./errors.js";
+import { type DataBoxId, type MessageId, isDataBoxId, parseMessageId } from "./ids.js";
+import { type MessageEnvelope, readEnvelope } from "./model.js";
+import { element } from "./soap.js";
+import { type XmlNode, childNode, childNodes, field, fieldFrom, xmlText } from "./xml.js";
+
+export type Call = (operation: OperationName, innerXml: string) => Promise<XmlNode>;
+
+export type Direction = "received" | "sent";
+
+const invalid = (message: string): never => fail({ kind: "invalid_input", message });
+
+const text = (name: string, value: string) => element(name, xmlText(value));
+const optionalText = (name: string, value: string | undefined) => (value === undefined || value === "" ? "" : text(name, value));
+const flag = (name: string, value: boolean | undefined) => (value === undefined ? "" : element(name, value ? "true" : "false"));
+
+function requireMessageId(id: MessageId): string {
+  return parseMessageId(id) === null ? invalid("Invalid message id") : id;
+}
+
+function decodeBase64(encoded: string | undefined, what: string): Uint8Array {
+  if (encoded === undefined || encoded === "") {
+    return fail({ kind: "malformed_response", message: `Response has no ${what}` });
+  }
+  return new Uint8Array(Buffer.from(encoded, "base64"));
+}
+
+export type OwnerInfo = { id: DataBoxId | null; name: string | null; type: string | null };
+
+export async function ownerInfo(call: Call): Promise<OwnerInfo> {
+  const result = await call("GetOwnerInfoFromLogin", "");
+  const owner = childNode(result, "dbOwnerInfo");
+  return { id: readBox(owner).id, name: ownerName(owner), type: field(owner, "dbType") ?? null };
+}
+
+export type ListMessagesInput = {
+  direction: Direction;
+  from?: string;
+  to?: string;
+  offset?: number;
+  limit?: number;
+};
+
+export type MessagePage = { messages: MessageEnvelope[]; nextOffset: number | null };
+
+const DATE_INPUT = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?)?$/;
+
+function dateTimeBound(value: string | undefined, name: string, endOfDay: boolean): string | undefined {
+  if (value === undefined) return undefined;
+  if (!DATE_INPUT.test(value)) return invalid(`${name} must be an ISO date or date-time`);
+  return value.includes("T") ? value : `${value}T${endOfDay ? "23:59:59" : "00:00:00"}`;
+}
+
+export const DEFAULT_PAGE_SIZE = 100;
+export const MAX_PAGE_SIZE = 1000;
+
+export async function listMessages(call: Call, input: ListMessagesInput): Promise<MessagePage> {
+  const offset = input.offset ?? 0;
+  const limit = input.limit ?? DEFAULT_PAGE_SIZE;
+  if (!Number.isInteger(offset) || offset < 0) return invalid("offset must be a non-negative integer");
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) return invalid(`limit must be 1..${MAX_PAGE_SIZE}`);
+
+  const from = dateTimeBound(input.from, "from", false);
+  const to = dateTimeBound(input.to, "to", true);
+  // dmOffset is 1-based on the wire; the public offset counts skipped records.
+  const inner =
+    (from === undefined ? "" : text("dmFromTime", from)) +
+    (to === undefined ? "" : text("dmToTime", to)) +
+    element("dmStatusFilter", "-1") +
+    element("dmOffset", String(offset + 1)) +
+    element("dmLimit", String(limit));
+  const operation = input.direction === "received" ? "GetListOfReceivedMessages" : "GetListOfSentMessages";
+  const result = await call(operation, inner);
+
+  const messages = childNodes(childNode(result, "dmRecords"), "dmRecord").map((record) =>
+    readEnvelope([record, childNode(record, "dmDm")]),
+  );
+  return { messages, nextOffset: messages.length >= limit ? offset + messages.length : null };
+}
+
+export async function downloadSignedMessage(call: Call, id: MessageId, direction: Direction): Promise<Uint8Array> {
+  const operation = direction === "received" ? "SignedMessageDownload" : "SignedSentMessageDownload";
+  const result = await call(operation, element("dmID", requireMessageId(id)));
+  return decodeBase64(field(result, "dmSignature"), "dmSignature");
+}
+
+export async function downloadSignedDeliveryInfo(call: Call, id: MessageId): Promise<Uint8Array> {
+  const result = await call("GetSignedDeliveryInfo", element("dmID", requireMessageId(id)));
+  return decodeBase64(field(result, "dmSignature"), "dmSignature");
+}
+
+export async function markDownloaded(call: Call, id: MessageId): Promise<void> {
+  await call("MarkMessageAsDownloaded", element("dmID", requireMessageId(id)));
+}
+
+export const DATA_BOX_TYPES = [
+  "SYSTEM", "OVM", "OVM_NOTAR", "OVM_EXEKUT", "OVM_REQ", "PO", "PO_ZAK", "PO_REQ",
+  "PFO", "PFO_ADVOK", "PFO_DANPOR", "PFO_INSSPR", "PFO_AUDITOR", "FO",
+] as const;
+
+export type DataBoxType = (typeof DATA_BOX_TYPES)[number];
+
+export type FindDataBoxInput = { dbId?: DataBoxId; ic?: string; name?: string; type?: DataBoxType };
+
+export type DataBoxInfo = {
+  id: DataBoxId | null;
+  name: string | null;
+  ic: string | null;
+  type: string | null;
+  state: string | null;
+  effectiveOvm: boolean | null;
+  address: string | null;
+};
+
+function ownerName(owner: XmlNode | undefined): string | null {
+  const firm = field(owner, "firmName");
+  const first = field(owner, "pnFirstName");
+  const last = field(owner, "pnLastName");
+  const person = [first, last].filter((part) => part !== undefined && part !== "").join(" ");
+  return firm !== undefined && firm !== "" ? firm : person === "" ? null : person;
+}
+
+function readBox(owner: XmlNode | undefined): DataBoxInfo {
+  const get = (name: string) => fieldFrom([owner], name) ?? null;
+  const rawId = get("dbID");
+  const effective = get("dbEffectiveOVM");
+  const street = [get("adStreet"), get("adNumberInStreet")].filter((part) => part !== null).join(" ");
+  const address = [street, get("adCity"), get("adZipCode")].filter((part) => part !== "" && part !== null).join(", ");
+  return {
+    id: rawId !== null && isDataBoxId(rawId) ? rawId : null,
+    name: ownerName(owner),
+    ic: get("ic"),
+    type: get("dbType"),
+    state: get("dbState"),
+    effectiveOvm: effective === null ? null : effective === "true",
+    address: address === "" ? null : address,
+  };
+}
+
+export async function findDataBox(call: Call, input: FindDataBoxInput): Promise<DataBoxInfo[]> {
+  if (input.dbId === undefined && input.ic === undefined && input.name === undefined) {
+    return invalid("findDataBox needs at least one of dbId, ic or name");
+  }
+  // Child order follows the dbOwnerInfo schema sequence.
+  const inner = element(
+    "dbOwnerInfo",
+    optionalText("dbID", input.dbId) +
+      optionalText("dbType", input.type) +
+      optionalText("ic", input.ic) +
+      optionalText("firmName", input.name),
+  );
+  const result = await call("FindDataBox", inner);
+  return childNodes(childNode(result, "dbResults"), "dbOwnerInfo").map(readBox);
+}
+
+export type LegalTitle = { law?: string; year?: string; sect?: string; par?: string; point?: string };
+
+export type OutgoingFile = { name: string; mimeType: string; bytes: Uint8Array };
+
+export type CreateMessageInput = {
+  recipient: DataBoxId;
+  annotation: string;
+  files: readonly OutgoingFile[];
+  senderRefNumber?: string;
+  senderIdent?: string;
+  recipientRefNumber?: string;
+  recipientIdent?: string;
+  toHands?: string;
+  personalDelivery?: boolean;
+  allowSubstDelivery?: boolean;
+  legalTitle?: LegalTitle;
+};
+
+const MIME_TOKEN = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
+
+function buildFile(file: OutgoingFile, index: number): string {
+  const name = safeAttachmentName(file.name, index);
+  if (name.length > MAX_FILE_NAME_LENGTH) return invalid("File name is too long");
+  if (attachmentFormat(name) === null) return invalid(`File type of "${name}" is not allowed in a data message`);
+  if (!MIME_TOKEN.test(file.mimeType)) return invalid(`Invalid MIME type for "${name}"`);
+  if (file.bytes.byteLength === 0) return invalid(`File "${name}" is empty`);
+  const metaType = index === 0 ? "main" : "enclosure";
+  const content = Buffer.from(file.bytes).toString("base64");
+  return (
+    `<v20:dmFile dmMimeType="${xmlText(file.mimeType)}" dmFileMetaType="${metaType}" dmFileDescr="${xmlText(name)}">` +
+    `<v20:dmEncodedContent>${content}</v20:dmEncodedContent></v20:dmFile>`
+  );
+}
+
+export async function createMessage(call: Call, input: CreateMessageInput): Promise<MessageId> {
+  if (!isDataBoxId(input.recipient)) return invalid("Invalid recipient data box id");
+  const annotation = input.annotation.trim();
+  if (annotation === "" || annotation.length > 255) return invalid("dmAnnotation must be 1..255 characters");
+  if (input.files.length === 0) return invalid("A message needs at least one file");
+  const total = input.files.reduce((sum, file) => sum + file.bytes.byteLength, 0);
+  if (total > MAX_MESSAGE_BYTES) return invalid("Message exceeds the 20 MB limit");
+
+  const title = input.legalTitle ?? {};
+  // Child order follows the dmEnvelope schema sequence.
+  const envelope =
+    text("dbIDRecipient", input.recipient) +
+    optionalText("dmToHands", input.toHands) +
+    text("dmAnnotation", annotation) +
+    optionalText("dmRecipientRefNumber", input.recipientRefNumber) +
+    optionalText("dmSenderRefNumber", input.senderRefNumber) +
+    optionalText("dmRecipientIdent", input.recipientIdent) +
+    optionalText("dmSenderIdent", input.senderIdent) +
+    optionalText("dmLegalTitleLaw", title.law) +
+    optionalText("dmLegalTitleYear", title.year) +
+    optionalText("dmLegalTitleSect", title.sect) +
+    optionalText("dmLegalTitlePar", title.par) +
+    optionalText("dmLegalTitlePoint", title.point) +
+    flag("dmPersonalDelivery", input.personalDelivery) +
+    flag("dmAllowSubstDelivery", input.allowSubstDelivery);
+  const files = input.files.map(buildFile).join("");
+
+  const result = await call("CreateMessage", element("dmEnvelope", envelope) + element("dmFiles", files));
+  const id = parseMessageId(field(result, "dmID") ?? "");
+  return id ?? fail({ kind: "malformed_response", message: "CreateMessage returned no dmID" });
+}

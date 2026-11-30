@@ -1,0 +1,87 @@
+import { XMLParser } from "fast-xml-parser";
+import { fail } from "./errors.js";
+
+export type XmlNode = { readonly [key: string]: unknown };
+
+const ALWAYS_LIST = new Set(["dmRecord", "dmFile", "dbOwnerInfo", "dmEvent"]);
+
+const parser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: "@_",
+  removeNSPrefix: true,
+  parseTagValue: false,
+  parseAttributeValue: false,
+  trimValues: true,
+  isArray: (name) => ALWAYS_LIST.has(name),
+});
+
+export function isNode(value: unknown): value is XmlNode {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function parseXml(text: string): XmlNode {
+  try {
+    const parsed: unknown = parser.parse(text);
+    if (isNode(parsed)) return parsed;
+  } catch {
+    // reported below with a uniform message
+  }
+  return fail({ kind: "malformed_response", message: "Response is not valid XML" });
+}
+
+export function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+// XML 1.0 forbids most control characters even when escaped, so they cannot be sent at all.
+export function stripInvalidXmlChars(value: string): string {
+  return value.replace(/[^\u0009\u000A\u000D -퟿-�\u{10000}-\u{10FFFF}]/gu, "");
+}
+
+export function xmlText(value: string): string {
+  return escapeXml(stripInvalidXmlChars(value));
+}
+
+export function childNode(node: XmlNode | undefined, name: string): XmlNode | undefined {
+  const value = node === undefined ? undefined : node[name];
+  const first = Array.isArray(value) ? value[0] : value;
+  return isNode(first) ? first : undefined;
+}
+
+export function childNodes(node: XmlNode | undefined, name: string): XmlNode[] {
+  const value = node === undefined ? undefined : node[name];
+  const items = Array.isArray(value) ? value : value === undefined ? [] : [value];
+  return items.filter(isNode);
+}
+
+function scalar(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (isNode(value)) {
+    const text = value["#text"];
+    return typeof text === "string" ? text : undefined;
+  }
+  return undefined;
+}
+
+// ISDS puts the same field on an element as an attribute or as a child depending on the service.
+export function field(node: XmlNode | undefined, name: string): string | undefined {
+  if (node === undefined) return undefined;
+  const fromAttribute = scalar(node[`@_${name}`]);
+  if (fromAttribute !== undefined) return fromAttribute;
+  const value = node[name];
+  return scalar(Array.isArray(value) ? value[0] : value);
+}
+
+export function fieldFrom(nodes: readonly (XmlNode | undefined)[], name: string): string | undefined {
+  for (const node of nodes) {
+    const value = field(node, name);
+    if (value !== undefined && value !== "") return value;
+  }
+  return undefined;
+}
