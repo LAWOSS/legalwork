@@ -21,12 +21,12 @@ Environments: `production` (`ws1.mojedatovaschranka.cz`) and `test` (`ws1.czebox
 - `createMessage(input)` sends a message and returns its id. The first file is `main`, the rest `enclosure`.
 - `parseZfo(bytes)` unwraps a ZFO (CMS SignedData, BER or DER) into the envelope, delivery events and files.
 
-Failures throw `IsdsFailure` whose `detail` is a discriminated union (`auth`, `password_expired`, `not_found`, `http`, `isds`, `network`, `malformed_response`, `invalid_input`, and `not_cms` / `invalid_zfo` from `parseZfo`).
+Failures throw `IsdsFailure` whose `detail` is a discriminated union (`auth`, `password_expired`, `not_found`, `http`, `isds`, `network`, `malformed_response`, `too_large`, `invalid_input`, and `not_cms` / `invalid_zfo` from `parseZfo`).
 
 ## Limits and decisions
 
 - ZFO signatures are not verified in v1. `parseZfo` always returns `signatureVerified: false`.
-- Messages are capped at 20 MB. Large-volume messages (50 MB) are not supported.
+- Messages are capped at 20 MB. Large-volume messages (50 MB) are not supported. The default transport stops reading a response after `MAX_RESPONSE_BYTES` (48 MB) and fails with `too_large`; `createFetchTransport(limit)` sets another bound.
 - Sendable file types follow vyhlaska 194/2009 Sb. (`ATTACHMENT_FORMATS`). Entries with `source: "unverified"` are accepted but not confirmed against the decree.
 - Received file names are untrusted. `parseZfo` returns a sanitised `name` and the sender's `originalName`.
 - The transport is injectable (`transport` option) and defaults to `fetch` with a 30 s timeout and no redirects.

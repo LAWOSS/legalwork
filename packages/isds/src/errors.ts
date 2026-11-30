@@ -6,6 +6,7 @@ export type IsdsError =
   | { kind: "isds"; code: string; message: string }
   | { kind: "network"; message: string }
   | { kind: "malformed_response"; message: string }
+  | { kind: "too_large"; limitBytes: number }
   | { kind: "invalid_input"; message: string };
 
 export type ZfoError = { kind: "not_cms" } | { kind: "invalid_zfo"; message: string };
@@ -30,6 +31,8 @@ export function describeFailure(detail: IsdsFailureDetail): string {
       return `ISDS HTTP error ${detail.status}`;
     case "isds":
       return `ISDS error ${detail.code}: ${detail.message}`;
+    case "too_large":
+      return `ISDS response exceeds ${detail.limitBytes} bytes`;
     case "not_cms":
       return "Input is not a CMS SignedData (ZFO) document";
     case "password_expired":
