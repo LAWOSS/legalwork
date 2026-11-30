@@ -8,6 +8,7 @@ import { daysBetween, isOfficeFile, taskDue, type MatterOverview } from "../../.
 type OverviewDeadline = MatterOverview["deadlines"][number];
 import type { Cockpit, CockpitDeadline, CockpitEvent, CockpitFact, CockpitParty } from "../../../../../lawoss/okf/cockpit";
 import type { MatterViews } from "../../../../../lawoss/okf/views";
+import { EVENT_KINDS } from "../../../../../lawoss/okf-pamat/src/schema.ts";
 import { deadlineKey, deadlineText, inHorizon, isCalendarDay, urgencyOf } from "../okf/view-rules";
 import { cardStatus, type CardStatus } from "./client-cards";
 import { deadlineAnchor } from "./live";
@@ -128,7 +129,12 @@ export function matterWaiting(cockpit: Pick<DashboardCockpit, "deadlines" | "tas
 
 // ── Priebeh veci ───────────────────────────────────────────────────────────
 
-export type TimelineEntry = { kind: "event"; key: string; date: string; text: string; future: boolean; urgency?: "hot" | "near" | "calm" } | { kind: "today" };
+/** `notable`: udalosť so známym druhom (`[delivery]`, `[filing]` …); os priebehu ju uprednostní pred evidenčnými poznámkami. */
+export type TimelineEntry = { kind: "event"; key: string; date: string; text: string; future: boolean; urgency?: "hot" | "near" | "calm"; notable?: true } | { kind: "today" };
+
+const KNOWN_EVENT_KINDS: ReadonlySet<string> = new Set(EVENT_KINDS);
+/** Druh udalosti z `## History`, ktorý pamäť pozná; neznámy alebo chýbajúci druh nie je udalosť prípadu. */
+export const isNotableEvent = (event: Pick<CockpitEvent, "kind">): boolean => Boolean(event.kind && KNOWN_EVENT_KINDS.has(event.kind));
 
 /**
  * Časová os s rovnakým oknom ako zoznamy (view-rules): blížiace sa lehoty do horizontu nad dneškom,
@@ -141,7 +147,7 @@ export function buildTimeline(events: readonly CockpitEvent[], deadlines: readon
     .map((d, i) => ({ kind: "event", key: `d/${deadlineKey(d, i)}`, date: d.date, text: deadlineText(d), future: true, urgency: urgencyOf(d.date, todayIso) }));
   const past = [
     ...events.filter((e) => e.date.slice(0, 10) <= todayIso)
-      .map((e, i) => ({ kind: "event" as const, key: `e/${e.recordId}/${e.date}/${i}`, date: e.date.slice(0, 10), text: e.text, future: false })),
+      .map((e, i) => ({ kind: "event" as const, key: `e/${e.recordId}/${e.date}/${i}`, date: e.date.slice(0, 10), text: e.text, future: false, ...(isNotableEvent(e) ? { notable: true as const } : {}) })),
     ...dated.filter((d) => d.date < todayIso)
       .map((d, i) => ({ kind: "event" as const, key: `p/${deadlineKey(d, i)}`, date: d.date, text: deadlineText(d), future: false, urgency: "hot" as const })),
   ].sort((a, b) => b.date.localeCompare(a.date));
@@ -150,16 +156,25 @@ export function buildTimeline(events: readonly CockpitEvent[], deadlines: readon
 }
 
 /**
- * Vodorovná os: posledných `past` záznamov, „dnes“ a najbližších `future` termínov, zľava doprava v čase.
+ * Vodorovná os: `past` záznamov z minulosti, „dnes“ a najbližších `future` termínov, zľava doprava v čase.
+ * Z minulosti má prednosť udalosť so známym druhom (doručenie, podanie, pojednávanie…), najnovšia prvá; záznamy bez
+ * druhu (napr. „Zaradené ako pracovný návrh“ z dnešného zakladania) len doplnia voľné miesta. Celý priebeh ostáva úplný.
  * Bez zaznamenaných udalostí sa os nekreslí (spec: blok vynechať). `hidden`: koľko záznamov ostáva v celom priebehu.
  */
 export function matterAxis(timeline: readonly TimelineEntry[], eventCount: number, past = 4, future = 2): { entries: TimelineEntry[]; hidden: number } {
   const today = timeline.findIndex((entry) => entry.kind === "today");
   if (eventCount === 0 || today < 0) return { entries: [], hidden: 0 };
   const ahead = timeline.slice(0, today).reverse().slice(0, Math.max(0, future));
-  const behind = timeline.slice(today + 1, today + 1 + Math.max(0, past)).reverse();
+  const behind = pickPast(timeline.slice(today + 1), Math.max(0, past));
   const entries = [...behind, timeline[today]!, ...ahead];
   return { entries, hidden: timeline.length - entries.length };
+}
+
+/** Z minulosti (najnovšie prvé) najprv udalosti so známym druhom, potom ostatné; vráti ich chronologicky. */
+function pickPast(newestFirst: readonly TimelineEntry[], limit: number): TimelineEntry[] {
+  const notable = (entry: TimelineEntry) => entry.kind === "event" && entry.notable === true;
+  const chosen = new Set([...newestFirst.filter(notable), ...newestFirst.filter((entry) => !notable(entry))].slice(0, limit));
+  return newestFirst.filter((entry) => chosen.has(entry)).reverse();
 }
 
 // ── Lehoty a úlohy ─────────────────────────────────────────────────────────
@@ -171,12 +186,12 @@ export const deadlineOrigin = (d: Pick<CockpitDeadline, "basis">, candidate: boo
 
 export type MatterRow =
   | { kind: "deadline"; key: string; deadline: CockpitDeadline; daysLeft: number | null; tone: DayTone; origin: DeadlineOrigin; anchor: string }
-  | { kind: "task"; key: string; task: Task; day?: string; time?: string; daysLeft: number | null; tone: DayTone };
+  | { kind: "task"; key: string; task: Task; day?: string; time?: string; daysLeft: number | null; tone: DayTone; undated?: true };
 
 /**
- * Stĺpec „Lehoty a úlohy“: lehoty v tom istom okne ako evidencia (po termíne, do 14 dní, neplatný dátum) a úlohy
- * s termínom v tom istom okne alebo s neplatným dátumom. Neplatné navrchu, potom podľa dátumu, lehota pred úlohou.
- * Prvých `limit` riadkov, zvyšok je „+N“ do evidencie.
+ * Stĺpec „Lehoty a úlohy“: lehoty v tom istom okne ako evidencia (po termíne, do 14 dní, neplatný dátum), úlohy
+ * s termínom v tom istom okne alebo s neplatným dátumom a otvorené úlohy bez termínu (`undated`). Neplatné navrchu,
+ * potom podľa dátumu (lehota pred úlohou), úlohy bez termínu na konci. Prvých `limit` riadkov, zvyšok je „+N“ do evidencie.
  */
 export function matterRows(cockpit: Pick<DashboardCockpit, "deadlines" | "tasks"> | null, listed: Listed, todayIso: string, limit: number): { rows: MatterRow[]; more: number } {
   if (!cockpit) return { rows: [], more: 0 };
@@ -192,21 +207,27 @@ export function matterRows(cockpit: Pick<DashboardCockpit, "deadlines" | "tasks"
   const tasks = cockpit.tasks.flatMap((task): MatterRow[] => {
     const due = task.invalid ? { invalid: true as const } : taskDue(task.due);
     if (due.invalid) return [{ kind: "task", key: `t\u0000${task.file}\u0000${task.id}`, task, daysLeft: null, tone: "red" }];
+    if (!due.day) return [{ kind: "task", key: `t\u0000${task.file}\u0000${task.id}`, task, daysLeft: null, tone: "neutral", undated: true }];
     if (!due.day || !inHorizon(due.day, todayIso)) return [];
     const daysLeft = daysBetween(todayIso, due.day);
     return [{ kind: "task", key: `t\u0000${task.file}\u0000${task.id}`, task, day: due.day, ...(due.time ? { time: due.time } : {}), daysLeft, tone: dayTone(daysLeft) }];
   });
   const date = (row: MatterRow) => row.kind === "deadline" ? row.deadline.date : row.day ?? "";
-  const all = [...deadlines, ...tasks].sort((a, b) => Number(b.daysLeft === null) - Number(a.daysLeft === null)
-    || (a.daysLeft === null ? 0 : date(a).localeCompare(date(b)))
+  // Poradie skupín: neplatný dátum, s dátumom, bez termínu.
+  const group = (row: MatterRow) => row.kind === "task" && row.undated ? 2 : row.daysLeft === null ? 0 : 1;
+  const all = [...deadlines, ...tasks].sort((a, b) => group(a) - group(b)
+    || (group(a) === 1 ? date(a).localeCompare(date(b)) : 0)
     || (a.kind === b.kind ? 0 : a.kind === "deadline" ? -1 : 1));
   const rows = all.slice(0, Math.max(0, limit));
   return { rows, more: all.length - rows.length };
 }
 
-/** Prázdny stĺpec lehôt: nenačítané pri chybe čítania, neevidované bez poľa `deadlines`, inak „žiadne“. */
-export function deadlinesEmpty(readState: "fresh" | "failed", views: Pick<MatterViews, "deadlinesRecorded"> | undefined): "not_loaded" | "unrecorded" | "empty" {
-  return readState === "failed" ? "not_loaded" : views && !views.deadlinesRecorded ? "unrecorded" : "empty";
+/**
+ * Prázdny stĺpec lehôt: nenačítané pri chybe čítania, neevidované bez poľa `deadlines` a bez otvorených úloh, inak
+ * „žiadne v najbližších 14 dňoch“ (aj keď prípad má len úlohy s neskorším termínom).
+ */
+export function deadlinesEmpty(readState: "fresh" | "failed", views: Pick<MatterViews, "deadlinesRecorded"> | undefined, hasTasks = false): "not_loaded" | "unrecorded" | "empty" {
+  return readState === "failed" ? "not_loaded" : views && !views.deadlinesRecorded && !hasTasks ? "unrecorded" : "empty";
 }
 
 // ── Čo vieme, strany ───────────────────────────────────────────────────────

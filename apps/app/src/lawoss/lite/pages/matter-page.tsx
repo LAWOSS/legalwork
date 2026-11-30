@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 import { MatterTitleEditor } from "../matter-title-editor";
 import { writeMatterTitle } from "../matter-title";
+import { caseStatusLanguage, writeMatterStatus, type StageValues } from "../matter-status";
 import { DiagnosticMessage } from "../../i18n/diagnostic-message";
 import { revalidateScopeTarget } from "../../okf/scope-target";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
@@ -32,7 +33,7 @@ import { loadCaseCard, locateCaseFile, saveCaseViewTags } from "../case-files";
 import { usePageNavigation } from "../../shell/use-page-navigation";
 import { workspaceViewRoute } from "@/react-app/shell/workspace-routes";
 import { buildTimeline, counterparty, headerKind } from "../matter-dashboard-model";
-import { MatterAxis, MatterChats, MatterColumns, MatterDock, MatterTiles, TimelineList, type DashboardActionId } from "../matter-dashboard";
+import { MatterAxis, MatterChats, MatterColumns, MatterDock, MatterTiles, TimelineList, type DashboardActionId, type SaveStage } from "../matter-dashboard";
 import { liteText } from "./today-page";
 import "./lite.css";
 import "./okf-glass.css";
@@ -169,6 +170,24 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
     } finally { running.current = false; }
   }
 
+  // Fáza a ďalší krok z dlaždice: len dva ručné riadky `_STATUS.md` prípadu, s kontrolou, že súbor ukazuje to, čo advokát videl.
+  async function saveStage(values: StageValues, original: StageValues) {
+    if (!connection || !target || !sourceReady || !matter || running.current) throw new Error("scope_changed");
+    running.current = true;
+    try {
+      const current = await revalidateScopeTarget(scope, connection, target.workspace.id);
+      const fresh = current.read.inputs.find(item => item.path === target.selected.path);
+      const status = locateCaseFile(scope, [matter.path, "_STATUS.md"].filter(Boolean).join("/"), current.workspace.id);
+      if (!fresh || !status) throw new Error("case_changed");
+      const freshStatus = [fresh.path, "_STATUS.md"].filter(Boolean).join("/");
+      // Súbor, ktorý sa nedal prečítať, existuje: nezakladá sa nanovo, zápis zlyhá na jeho čítaní.
+      const exists = Boolean(fresh.manualStatus) || current.read.problems.some(problem => problem.path === freshStatus);
+      const jurisdiction = fresh.records.find(record => record.type === "matter")?.jurisdiction ?? fresh.cardFrontmatter?.jurisdiction;
+      await writeMatterStatus(current.connection.client, current.workspace.id, status.path, { exists, values, original, language: caseStatusLanguage(fresh.cardFrontmatter?.language, jurisdiction) });
+      await queries.invalidateQueries({ queryKey: ["okf-overview"] });
+    } finally { running.current = false; }
+  }
+
   async function onSaveViews(before: string, families: ViewFamily[] | null) {
     if (running.current || !matter?.cardPath || !ownerId || !connection || !sourceReady) throw new Error("source_not_ready");
     running.current = true;
@@ -195,7 +214,7 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
     conversations={conversations.items} conversationsComplete={conversations.status !== "ready" || conversations.complete}
     conversationsError={conversations.status === "error" ? conversations.retry ?? (() => {}) : undefined} onContinue={(c) => void onContinue(c)}
     onFiles={(files) => void onFiles(files)} saved={saved} modelGap={modelGap} sourceReady={sourceReady}
-    onRename={sourceReady ? rename : undefined} views={views} access={access} viewsEdit={viewsEdit} readState={meta.failed || (target && !canActOnSource(data, target.workspace.id)) ? "failed" : "fresh"}
+    onRename={sourceReady ? rename : undefined} onSaveStage={sourceReady ? saveStage : undefined} views={views} access={access} viewsEdit={viewsEdit} readState={meta.failed || (target && !canActOnSource(data, target.workspace.id)) ? "failed" : "fresh"}
     scopePaths={input?.scopePaths}
     existingMemorySources={input?.existingMemorySources}
     truths={Object.fromEntries((input?.records ?? []).map((record) => [record.id, record.truth]))}
@@ -203,7 +222,7 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
     meta={meta} focusDeadline={params.get("lehota")} />;
 }
 
-export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, onSetup, conversations = [], conversationsComplete = true, conversationsError, onContinue, onFiles, saved = null, modelGap = null, sourceReady = true, scopePaths = [], existingMemorySources = [], truths = {}, client, meta, focusDeadline = null, views, access, onRename, viewsEdit, readState = "fresh", documentsHref }: {
+export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, onSetup, conversations = [], conversationsComplete = true, conversationsError, onContinue, onFiles, saved = null, modelGap = null, sourceReady = true, scopePaths = [], existingMemorySources = [], truths = {}, client, meta, focusDeadline = null, views, access, onRename, onSaveStage, viewsEdit, readState = "fresh", documentsHref }: {
   matter: MatterOverview;
   /** Prehľad podľa oblasti a typu práce (`buildMatterViews`); bez neho záložka ostane pri pevných sekciách. */
   views?: MatterViews;
@@ -214,6 +233,8 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
   /** Oprava rozpoznaného typu zápisom do karty prípadu. */
   viewsEdit?: ViewsEdit;
   onRename?: (title: string, original: string) => Promise<void>;
+  /** Zápis fázy a ďalšieho kroku do `_STATUS.md` z dlaždice „Kde prípad stojí“; bez neho sa úprava neponúkne. */
+  onSaveStage?: SaveStage;
   scopePaths?: readonly string[];
   existingMemorySources?: readonly string[];
   cockpit: LiteCockpit | null;
@@ -382,7 +403,7 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
       {onFiles ? <input ref={fileInput} type="file" multiple hidden data-lawoss-lite="intake-input"
         onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ""; onFiles(files); }} /> : null}
 
-      <MatterTiles matter={matter} cockpit={cockpit} views={views} readState={readState} todayIso={now} locale={locale} text={text} onReveal={showInRegister} />
+      <MatterTiles matter={matter} cockpit={cockpit} views={views} readState={readState} todayIso={now} locale={locale} text={text} onReveal={showInRegister} onSaveStage={onSaveStage} />
       <MatterAxis timeline={timeline} eventCount={cockpit?.events?.length ?? 0} locale={locale} text={text} />
       <MatterColumns matter={matter} cockpit={cockpit} views={views} readState={readState} todayIso={now} locale={locale} text={text} onReveal={showInRegister} onKnown={showKnown} documentsHref={documentsHref} access={access} />
       <MatterChats conversations={conversations} complete={conversationsComplete} disabled={!sourceReady || busy !== null} onContinue={onContinue} locale={locale} text={text} />
