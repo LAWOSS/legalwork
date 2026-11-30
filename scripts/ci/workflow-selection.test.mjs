@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { changeScope } from './change-scope.mjs';
@@ -67,7 +69,7 @@ test('Windows archive acceptance consumes its existing runtime and selects only 
   assert.equal(acceptance.with.runtime_provided, true);
   assert.equal(acceptance.with['windows-only'], true);
   assert.equal(main.jobs['windows-protected-runtime'].with.targets, 'win32-x64,win32-arm64');
-  assert.equal(jobs['sandbox-runtime'].if, '${{ !github.event.deleted && !inputs.runtime_provided }}');
+  assert.match(jobs['sandbox-runtime'].if, /!inputs\.runtime_provided/);
 
   for (const job of ['package-smoke', 'isir-native']) {
     const matrix = jobs[job].strategy.matrix.slice(3, -2).trim().replace(/inputs\.([\w-]+)/g, 'inputs["$1"]');
@@ -124,8 +126,9 @@ test('required PR workflows have job filtering, and reusable/manual workflows st
   }
   assert.equal(packaging.push.tags, undefined);
   assert.equal(main.on.push.tags, undefined);
-  // Tip docs-only push nesmie znova spustiť Package Smoke; PR spúšťanie ostáva bez paths-ignore.
-  assert.deepEqual(packaging.push['paths-ignore'], ['docs/**', 'progress.txt']);
+  // GitHub can produce an empty path diff for a new ref on an existing SHA.
+  assert.equal(packaging.push['paths-ignore'], undefined);
+  assert.equal(packaging.push.paths, undefined);
   assert.equal(packaging.pull_request['paths-ignore'], undefined);
   for (const file of readdirSync(new URL('../../.github/workflows/', import.meta.url))) {
     const config = workflow(file.slice(0, -4));
@@ -133,4 +136,64 @@ test('required PR workflows have job filtering, and reusable/manual workflows st
       for (const dependency of [job.needs ?? []].flat()) assert.ok(config.jobs[dependency], `${file}: unknown dependency ${dependency}`);
     }
   }
+});
+
+test('only dev pushes compare paths and omit expensive packaging on docs-only changes', () => {
+  const { plan } = workflow('ci-desktop-packaging').jobs;
+  assert.ok(plan.if.includes("!github.event.deleted && github.event_name == 'push' && github.ref == 'refs/heads/dev'"));
+  assert.ok(plan.if.includes("github.workflow_ref == format('{0}/.github/workflows/ci-desktop-packaging.yml@refs/heads/dev', github.repository)"));
+  const step = plan.steps.find(step => step.id === 'scope');
+  assert.equal(step.env.BEFORE, '${{ github.event.before }}');
+  assert.equal(plan.steps[0].with['fetch-depth'], 1);
+  assert.equal(plan.steps[0].with['sparse-checkout'], '.github/workflows');
+  const cwd = mkdtempSync(path.join(tmpdir(), 'package-plan-'));
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', ...args], { cwd, encoding: 'utf8' }).trim();
+  const commit = () => { git('add', '.'); git('commit', '-qm', 'fixture'); return git('rev-parse', 'HEAD'); };
+  const output = path.join(cwd, '.git', 'scope');
+  const scope = (before, head) => {
+    writeFileSync(output, '');
+    execFileSync('bash', ['-euo', 'pipefail', '-c', step.run], { cwd, env: { ...process.env, BEFORE: before, GITHUB_SHA: head, GITHUB_OUTPUT: output }, stdio: 'pipe' });
+    return readFileSync(output, 'utf8').trim();
+  };
+  try {
+    git('init', '-q'); git('remote', 'add', 'origin', cwd); mkdirSync(path.join(cwd, 'docs')); writeFileSync(path.join(cwd, 'code'), 'one');
+    const base = commit();
+    writeFileSync(path.join(cwd, 'docs', 'guide.md'), 'text'); writeFileSync(path.join(cwd, 'progress.txt'), 'text');
+    const docs = commit(); assert.equal(scope(base, docs), 'build=false');
+    git('mv', 'code', 'docs/code'); const moved = commit(); assert.equal(scope(docs, moved), 'build=true');
+    assert.equal(scope(base, moved), 'build=true');
+    assert.throws(() => scope('a'.repeat(40), moved));
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+test('packaging requires its selected producers and a failed planner fails the actual package check', () => {
+  const jobs = workflow('ci-desktop-packaging').jobs;
+  const passes = (expression, plan, runtime = 'skipped', engine = 'skipped', inputs = {}) => {
+    const js = expression.replace(/\$\{\{|}}/g, '').replace(/(needs|inputs)\.([\w-]+)/g, '$1["$2"]');
+    return Boolean(Function('github', 'needs', 'inputs', 'cancelled', `return (${js});`)({ event: { deleted: false } },
+      { plan, 'sandbox-runtime': { result: runtime }, 'opencode-engine': { result: engine } },
+      { runtime_provided: false, 'derivative-manifest-sha256': '', ...inputs }, () => false));
+  };
+  const bypass = { result: 'skipped', outputs: {} }, build = { result: 'success', outputs: { build: 'true' } };
+  const docs = { result: 'success', outputs: { build: 'false' } }, fail = { result: 'failure', outputs: {} };
+  for (const name of ['sandbox-runtime', 'opencode-engine']) {
+    assert.equal(jobs[name].needs, 'plan');
+    for (const plan of [bypass, build]) assert.ok(passes(jobs[name].if, plan), name);
+    for (const plan of [docs, fail]) assert.equal(passes(jobs[name].if, plan), false, name);
+  }
+  for (const name of ['package-smoke', 'isir-native', 'memory-budget']) {
+    const guard = jobs[name].if;
+    assert.ok(passes(guard, bypass, 'success', 'success'), name);
+    assert.ok(passes(guard, build, 'success', 'success'), name);
+    assert.equal(passes(guard, docs), false, name);
+    assert.equal(passes(guard, bypass, 'skipped', 'success'), false, name);
+    assert.equal(passes(guard, bypass, 'success', 'skipped'), false, name);
+    assert.ok(passes(guard, bypass, 'skipped', 'skipped', { runtime_provided: true, 'derivative-manifest-sha256': 'abc' }), name);
+  }
+  const real = jobs['package-smoke'];
+  assert.equal(real.name, 'Package and launch (${{ matrix.os }})');
+  assert.ok(real.needs.includes('plan'));
+  assert.ok(passes(real.if, fail));
+  assert.equal(real.steps[0].if, "needs.plan.result == 'failure'");
+  assert.throws(() => execFileSync('bash', ['-e', '-c', real.steps[0].run], { stdio: 'pipe' }));
 });

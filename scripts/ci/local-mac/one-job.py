@@ -20,11 +20,13 @@ ORG = "Omni-Legal-Products"
 REPO = f"{ORG}/lawoss"
 GROUP = "lawoss-macos-isolated"
 BASE = "dev"
-LANES = {"tests": ".github/workflows/ci-tests.yml", "runtime": ".github/workflows/ci-desktop-packaging.yml",
-         "package": ".github/workflows/ci-desktop-packaging.yml"}
+PACKAGING = ".github/workflows/ci-desktop-packaging.yml"
+LANES = {"tests": ".github/workflows/ci-tests.yml", "runtime": PACKAGING, "package": PACKAGING,
+         "ram": PACKAGING, "isir": PACKAGING}
 PUSH_BRANCH = re.compile(r"ci/local-macos/pr-([1-9][0-9]*)/([0-9a-f]{40})")
 PUSH_JOB_NAMES = {"tests": "legalwork-tests (macos-15)", "package": "Package and launch (macos-15)",
-                  "runtime": "sandbox-runtime / runtime (macos-15, darwin, arm64, aarch64)"}
+                  "runtime": "sandbox-runtime / runtime (macos-15, darwin, arm64, aarch64)",
+                  "ram": "RAM budget 2 GB (macos-15)", "isir": "Native ISIR (macos-15, nepovinné)"}
 IMAGE = "ghcr.io/cirruslabs/macos-sequoia-base@sha256:8386ef670c04b38e57bd0e97fe2cde6bc0598e1bcfba0212ecba1814e659a6b1"
 NET = Path("/Library/PrivilegedHelperTools/sk.lawoss.ci/softnet")
 NET_HASH = "2ea5572268f814317bc3944d1352032f1f4dafe00bfe453eefc64e9dc32627a3"
@@ -135,7 +137,8 @@ def admit(job, run, sha):
         # refs/pull/N/merge), so the operator dispatches the same workflow on the PR branch instead.
         branch = run.get("head_branch") or ""
         # A dispatch carries inputs: bind each lane to the workflow whose plain run is unsigned.
-        require(run["event"] == "workflow_dispatch" and run["path"] == LANES.get(lane)
+        require(run["event"] == "workflow_dispatch" and lane in ("tests", "runtime", "package")
+                and run["path"] == LANES[lane]
                 and run["head_sha"] == sha and re.fullmatch(r"[A-Za-z0-9._/-]+", branch) and branch != BASE,
                 "Only an operator dispatch on the PR branch at the approved head is eligible")
         prs = api(f"repos/{REPO}/pulls?state=open&base={BASE}&head={ORG}:{branch}")
