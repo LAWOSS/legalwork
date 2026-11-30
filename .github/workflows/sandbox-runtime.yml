@@ -68,11 +68,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.targets.outputs.runtime) }}
-    # An operator provisions one isolated VM for this exact PR merge commit and job attempt.
+    # The host admits only the approved job on the locked acceptance branch or a diagnostic dispatch.
     runs-on: >-
-      ${{ matrix.os == 'macos-15' && github.event_name == 'pull_request' &&
+      ${{ matrix.os == 'macos-15' && (github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)))) &&
           github.repository == 'Omni-Legal-Products/lawoss' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
           vars.LAWOSS_LOCAL_MAC_SHA == github.sha &&
           fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-runtime"}}',
           github.sha, github.run_id, github.run_attempt)) || matrix.os }}

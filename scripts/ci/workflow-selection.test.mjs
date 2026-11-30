@@ -51,7 +51,7 @@ test('documentation and focused manual acceptance do not accidentally launch ful
 
 test('failed prerequisites cannot become successful selected-check summaries', () => {
   const summary = main.jobs['ci-result'];
-  assert.equal(summary.if, 'always()');
+  assert.equal(summary.if, 'always() && !github.event.deleted');
   assert.deepEqual([...summary.needs].sort(), Object.keys(main.jobs).filter(key => key !== 'ci-result').sort());
   const script = summary.steps[0].run;
   const run = results => execFileSync('bash', ['-c', script], { env: { ...process.env, RESULTS: JSON.stringify(results) }, stdio: 'pipe' });
@@ -67,7 +67,7 @@ test('Windows archive acceptance consumes its existing runtime and selects only 
   assert.equal(acceptance.with.runtime_provided, true);
   assert.equal(acceptance.with['windows-only'], true);
   assert.equal(main.jobs['windows-protected-runtime'].with.targets, 'win32-x64,win32-arm64');
-  assert.equal(jobs['sandbox-runtime'].if, '${{ !inputs.runtime_provided }}');
+  assert.equal(jobs['sandbox-runtime'].if, '${{ !github.event.deleted && !inputs.runtime_provided }}');
 
   for (const job of ['package-smoke', 'isir-native']) {
     const matrix = jobs[job].strategy.matrix.slice(3, -2).trim().replace(/inputs\.([\w-]+)/g, 'inputs["$1"]');
@@ -113,7 +113,17 @@ test('required PR workflows have job filtering, and reusable/manual workflows st
   // workflow_dispatch: operátor môže tip Package Smoke spustiť ručne (agenti majú 403 na rerun).
   const packaging = workflow('ci-desktop-packaging').on;
   assert.deepEqual(Object.keys(packaging).sort(), ['pull_request', 'push', 'workflow_call', 'workflow_dispatch']);
-  assert.deepEqual([packaging.pull_request.branches, packaging.push.branches], [['dev'], ['dev']]);
+  const pushBranches = ['dev', 'ci/local-macos/pr-[0-9]+/[0-9a-f]+'];
+  assert.deepEqual(packaging.pull_request.branches, ['dev']);
+  assert.deepEqual(packaging.push.branches, pushBranches);
+  assert.deepEqual(main.on.push.branches, pushBranches);
+  assert.match(main.jobs.changes.if, /!github\.event\.deleted/);
+  assert.match(main.jobs['ci-result'].if, /!github\.event\.deleted/);
+  for (const [name, job] of Object.entries(workflow('ci-desktop-packaging').jobs)) {
+    assert.match(job.if, /!github\.event\.deleted/, `${name} must not rebuild when the operator deletes the alias`);
+  }
+  assert.equal(packaging.push.tags, undefined);
+  assert.equal(main.on.push.tags, undefined);
   // Tip docs-only push nesmie znova spustiť Package Smoke; PR spúšťanie ostáva bez paths-ignore.
   assert.deepEqual(packaging.push['paths-ignore'], ['docs/**', 'progress.txt']);
   assert.equal(packaging.pull_request['paths-ignore'], undefined);

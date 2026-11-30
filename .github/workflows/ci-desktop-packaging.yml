@@ -8,7 +8,7 @@ on:
   pull_request:
     branches: [dev]
   push:
-    branches: [dev]
+    branches: [dev, 'ci/local-macos/pr-[0-9]+/[0-9a-f]+']
     # Tip docs-only push (#608) znovu spustil Package Smoke počas fronty macos-15 po #607
     # a pridal druhý konkurujúci mac job. PR spúšťanie ostáva bez paths-ignore (povinná brána).
     paths-ignore:
@@ -36,7 +36,7 @@ jobs:
   # 🟡 LAWOSS: pri samostatnom behu (PR, push) si balenie runtime izolovaného prostredia
   # postaví samo, len pre platformy z matice a bez sandbox testov (tie bežia v ci-tests).
   sandbox-runtime:
-    if: ${{ !inputs.runtime_provided }}
+    if: ${{ !github.event.deleted && !inputs.runtime_provided }}
     uses: ./.github/workflows/sandbox-runtime.yml
     with:
       targets: linux-x64,win32-x64,win32-arm64,darwin-arm64
@@ -44,7 +44,7 @@ jobs:
   # 🟡 LAWOSS (ADR 0016, MČ 8. 11. 2026): pri samostatnom behu si engine 2.1.4-legalwork.lawoss-project-stop.1
   # zostaví zo zdrojov vývojovou cestou (ad-hoc podpis); volajúci workflow môže dodať vlastný digest.
   opencode-engine:
-    if: ${{ inputs.derivative-manifest-sha256 == '' }}
+    if: ${{ !github.event.deleted && inputs.derivative-manifest-sha256 == '' }}
     permissions:
       contents: read
       actions: read
@@ -54,12 +54,12 @@ jobs:
   package-smoke:
     name: Package and launch (${{ matrix.os }})
     needs: [sandbox-runtime, opencode-engine]
-    if: ${{ !cancelled() && (needs.sandbox-runtime.result == 'success' || needs.sandbox-runtime.result == 'skipped') && (needs.opencode-engine.result == 'success' || needs.opencode-engine.result == 'skipped') }}
-    # An operator provisions one isolated VM for this exact PR merge commit and job attempt.
+    if: ${{ !github.event.deleted && !cancelled() && (needs.sandbox-runtime.result == 'success' || needs.sandbox-runtime.result == 'skipped') && (needs.opencode-engine.result == 'success' || needs.opencode-engine.result == 'skipped') }}
+    # The host admits only the approved job on the locked acceptance branch or a diagnostic dispatch.
     runs-on: >-
-      ${{ matrix.os == 'macos-15' && github.event_name == 'pull_request' &&
+      ${{ matrix.os == 'macos-15' && (github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)))) &&
           github.repository == 'Omni-Legal-Products/lawoss' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
           vars.LAWOSS_LOCAL_MAC_SHA == github.sha &&
           fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-package"}}',
           github.sha, github.run_id, github.run_attempt)) || matrix.os }}
@@ -197,7 +197,7 @@ jobs:
   isir-native:
     name: Native ISIR (${{ matrix.os }}, nepovinné)
     needs: [sandbox-runtime, opencode-engine]
-    if: ${{ !cancelled() && (needs.sandbox-runtime.result == 'success' || needs.sandbox-runtime.result == 'skipped') && (needs.opencode-engine.result == 'success' || needs.opencode-engine.result == 'skipped') }}
+    if: ${{ !github.event.deleted && !cancelled() && (needs.sandbox-runtime.result == 'success' || needs.sandbox-runtime.result == 'skipped') && (needs.opencode-engine.result == 'success' || needs.opencode-engine.result == 'skipped') }}
     continue-on-error: true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
@@ -304,7 +304,7 @@ jobs:
   memory-budget:
     name: RAM budget 2 GB (macos-15)
     needs: [sandbox-runtime, opencode-engine]
-    if: ${{ !inputs.windows-only && !cancelled() && (needs.sandbox-runtime.result == 'success' || needs.sandbox-runtime.result == 'skipped') && (needs.opencode-engine.result == 'success' || needs.opencode-engine.result == 'skipped') }}
+    if: ${{ !inputs.windows-only && !github.event.deleted && !cancelled() && (needs.sandbox-runtime.result == 'success' || needs.sandbox-runtime.result == 'skipped') && (needs.opencode-engine.result == 'success' || needs.opencode-engine.result == 'skipped') }}
     runs-on: macos-15
     timeout-minutes: 60
     defaults:
