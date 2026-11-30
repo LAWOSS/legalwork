@@ -8,6 +8,7 @@ import type { LegalworkServerClient } from "@/app/lib/legalwork-server";
 import { manualStatusContent } from "../../../../../lawoss/okf-pamat/src/render.ts";
 import { stripBom } from "../../../../../lawoss/okf-pamat/src/text-decode";
 import { fold, MANUAL_STATUS_LABELS, manualLine } from "../../../../../lawoss/okf/views";
+import type { MatterInput } from "../../../../../lawoss/okf/read";
 
 type Client = Pick<LegalworkServerClient, "readWorkspaceFile" | "writeWorkspaceFile">;
 type Field = keyof typeof MANUAL_STATUS_LABELS;
@@ -116,26 +117,62 @@ export function setStageLines(content: string, values: StageValues, caseLanguage
   return bom + lines.join("");
 }
 
-/** Nový `_STATUS.md` len s dvoma riadkami v jazyku prípadu. */
-export function newStatusFile(values: StageValues, language: StatusLanguage): string {
-  return setStageLines("", values, language);
+/**
+ * Advokát zapísal fázu a ďalší krok sám: `manual_updated` v hlavičke `_STATUS.md` dostane dnešný dátum, aby ručný
+ * stav nebol „neznámy“ ani „starší než pamäť“ (`readManualStatus`). Existujúce pole sa prepíše, chýbajúce pribudne
+ * pred koniec hlavičky; bez hlavičky sa pridá nová. Ostatný obsah, BOM a konce riadkov ostávajú.
+ */
+export function setManualUpdated(content: string, todayIso: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(todayIso)) throw new Error("invalid_date");
+  const bom = content.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const lines = content.slice(bom.length).match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const bare = (index: number) => (lines[index] ?? "").replace(/\r?\n$/, "");
+  const eol = lines[0]?.endsWith("\r\n") ? "\r\n" : "\n";
+  const field = `manual_updated: "${todayIso}"`;
+  const end = lines.length && bare(0).trimEnd() === "---" ? lines.findIndex((_, i) => i > 0 && bare(i).trimEnd() === "---") : -1;
+  if (end < 1) return `${bom}---${eol}${field}${eol}---${eol}${lines.length ? eol : ""}${lines.join("")}`;
+  const hits = lines.slice(1, end).flatMap((line, i) => /^manual_updated[ \t]*:/.test(line) ? [i + 1] : []);
+  if (hits.length > 1) throw new Error("invalid_status");
+  const at = hits[0];
+  if (at !== undefined) lines[at] = field + (/\r?\n$/.exec(lines[at] ?? "")?.[0] ?? eol);
+  else lines.splice(end, 0, field + eol);
+  return bom + lines.join("");
+}
+
+/** Nový `_STATUS.md`: hlavička s `manual_updated` a dva riadky v jazyku prípadu. */
+export function newStatusFile(values: StageValues, language: StatusLanguage, todayIso: string): string {
+  return setManualUpdated(setStageLines("", values, language), todayIso);
 }
 
 /**
  * Zapíše fázu a ďalší krok. `original`: hodnoty, ktoré advokát videl; ak súbor medzitým ukazuje iné, `case_changed`
- * a nič sa nezapíše. Bez súboru (`exists: false`) sa založí len s týmito dvoma riadkami (`createOnly`).
+ * a nič sa nezapíše. Bez súboru (`exists: false`) sa založí len s hlavičkou a týmito dvoma riadkami (`createOnly`).
+ * V oboch prípadoch dostane `manual_updated` dnešný dátum (`todayIso`, miestny deň).
  */
-export async function writeMatterStatus(client: Client, workspace: string, path: string, input: { exists: boolean; values: StageValues; original: StageValues; language: StatusLanguage }): Promise<void> {
-  const { values, original, language } = input;
+export async function writeMatterStatus(client: Client, workspace: string, path: string, input: { exists: boolean; values: StageValues; original: StageValues; language: StatusLanguage; todayIso: string }): Promise<void> {
+  const { values, original, language, todayIso } = input;
   if (!validStageValue(values.phase) || !validStageValue(values.nextStep)) throw new Error("invalid_stage");
   if (!input.exists) {
-    await client.writeWorkspaceFile(workspace, { path, content: newStatusFile(values, language), createOnly: true });
+    await client.writeWorkspaceFile(workspace, { path, content: newStatusFile(values, language, todayIso), createOnly: true });
     return;
   }
   const { content } = await client.readWorkspaceFile(workspace, path);
   const current = readStageValues(content);
   if (current.phase !== original.phase.trim() || current.nextStep !== original.nextStep.trim()) throw new Error("case_changed");
-  const next = setStageLines(content, values, language);
-  if (next === content) return;
-  await client.writeWorkspaceFile(workspace, { path, content: next, expectedContent: content });
+  const lines = setStageLines(content, values, language);
+  if (lines === content) return;
+  await client.writeWorkspaceFile(workspace, { path, content: setManualUpdated(lines, todayIso), expectedContent: content });
+}
+
+/**
+ * Uloženie z dlaždice nad čerstvým čítaním klienta (`revalidateScopeTarget`): súbor existuje, ak ho čítanie načítalo
+ * alebo nahlásilo jeho chybu (vtedy sa nezakladá nanovo); jazyk popisiek z karty, inak z jurisdikcie prípadu.
+ */
+export async function saveCaseStage(client: Client, workspace: string, statusPath: string, read: { input: Pick<MatterInput, "path" | "manualStatus" | "records" | "cardFrontmatter">; problems: readonly { path: string }[] },
+  values: StageValues, original: StageValues, todayIso: string): Promise<void> {
+  const { input } = read;
+  const localStatus = [input.path, "_STATUS.md"].filter(Boolean).join("/");
+  const exists = Boolean(input.manualStatus) || read.problems.some((problem) => problem.path === localStatus);
+  const jurisdiction = input.records.find((record) => record.type === "matter")?.jurisdiction ?? input.cardFrontmatter?.jurisdiction;
+  await writeMatterStatus(client, workspace, statusPath, { exists, values, original, todayIso, language: caseStatusLanguage(input.cardFrontmatter?.language, jurisdiction) });
 }

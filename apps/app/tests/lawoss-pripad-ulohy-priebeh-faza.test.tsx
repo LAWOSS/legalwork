@@ -7,12 +7,13 @@ import type { ReactElement } from "react";
 import { LiteMatterView, type LiteCockpit } from "../src/lawoss/lite/pages/matter-page";
 import { addDays, today } from "../src/lawoss/okf/read-model";
 import { buildTimeline, deadlinesEmpty, matterAxis, matterRows, matterStage } from "../src/lawoss/lite/matter-dashboard-model";
-import { caseStatusLanguage, newStatusFile, readStageValues, setStageLines, validStageValue, writeMatterStatus } from "../src/lawoss/lite/matter-status";
+import { caseStatusLanguage, newStatusFile, readStageValues, saveCaseStage, setManualUpdated, setStageLines, validStageValue, writeMatterStatus } from "../src/lawoss/lite/matter-status";
 import type { MatterOverview } from "../../../lawoss/okf/read";
 import type { CockpitEvent } from "../../../lawoss/okf/cockpit";
 import { buildMatterViews, type MatterViews } from "../../../lawoss/okf/views";
 import { readManualStatus } from "../../../lawoss/okf-pamat/src/manual-status.ts";
 import { statusSkeleton, RenderConflictError } from "../../../lawoss/okf-pamat/src/render.ts";
+import { newRecord } from "../../../lawoss/okf-pamat/src/index.ts";
 
 const NOW = today();
 const html = (node: ReactElement) => renderToStaticMarkup(<MemoryRouter>{node}</MemoryRouter>);
@@ -133,8 +134,28 @@ describe("kde prípad stojí: zápis do _STATUS.md", () => {
     expect(setStageLines("\uFEFF", values, "sk")).toBe(`\uFEFF> **Fáza:** ${values.phase}\n> **Ďalší krok:** ${values.nextStep}\n`);
   });
 
-  test("nový súbor bez manual_updated má stav „aktuálnosť neznáma“ (manual_updated sa podľa zadania nemení)", () => {
-    expect(readManualStatus(newStatusFile(values, "sk"), [], NOW).state).toBe("unknown");
+  test("manual_updated: dnešný dátum v hlavičke (prepísaný, doplnený alebo v novej hlavičke), ostatné bez zmeny", () => {
+    expect(setManualUpdated("\uFEFF---\r\ntype: status\r\nmanual_updated: \"2026-01-02\"\r\n---\r\n# S\r\n", "2026-11-30")).toBe("\uFEFF---\r\ntype: status\r\nmanual_updated: \"2026-11-30\"\r\n---\r\n# S\r\n");
+    expect(setManualUpdated("---\ntype: status\n---\n# S\n", "2026-11-30")).toBe("---\ntype: status\nmanual_updated: \"2026-11-30\"\n---\n# S\n");
+    expect(setManualUpdated("# S\n", "2026-11-30")).toBe("---\nmanual_updated: \"2026-11-30\"\n---\n\n# S\n");
+  });
+
+  test("uloženie do súboru so starým manual_updated: čítanie stránky ho vidí ako aktuálny, bez príznaku a bez „na overenie“", async () => {
+    const old = statusSkeleton("sk").replace('manual_updated: ""', 'manual_updated: "2025-01-01"');
+    const yesterday = addDays(NOW, -1);
+    const records = [newRecord({ id: "M-1", type: "matter", jurisdiction: "sk", title: "Vec", description: "", created: yesterday, updated: yesterday, truth: "Vec", timeline: [] })];
+    const stale = readManualStatus(old, records, NOW);
+    expect(stale.state).toBe("stale");
+    const client = memoryClient(old);
+    await writeMatterStatus(client, "ws", "K/A/_STATUS.md", { exists: true, values, original: { phase: "", nextStep: "" }, language: "sk", todayIso: NOW });
+    const after = readManualStatus(client.content ?? "", records, NOW);
+    expect(after).toMatchObject({ state: "dated", updated: NOW });
+    const stage = matterStage(buildMatterViews({ path: "K/A", records: [], manualStatus: after }, NOW), "fresh");
+    expect(stage).toEqual({ phase: values.phase, nextStep: values.nextStep });
+  });
+
+  test("nový súbor nemá stav „neznámy“", () => {
+    expect(readManualStatus(newStatusFile(values, "sk", NOW), [], NOW)).toMatchObject({ state: "dated", updated: NOW });
   });
 
   test("neúplné markery: chyba ako pri čítaní, nič sa nezapíše", () => {
@@ -142,9 +163,9 @@ describe("kde prípad stojí: zápis do _STATUS.md", () => {
   });
 
   test("nový súbor len s dvoma riadkami v jazyku prípadu; jazyk z karty, inak z jurisdikcie", () => {
-    expect(newStatusFile(values, "sk")).toBe(`> **Fáza:** ${values.phase}\n> **Ďalší krok:** ${values.nextStep}\n`);
-    expect(newStatusFile(values, "cs")).toBe(`> **Fáze:** ${values.phase}\n> **Další krok:** ${values.nextStep}\n`);
-    expect(stageOf(newStatusFile(values, "cs"))).toMatchObject({ phase: values.phase, nextStep: values.nextStep });
+    expect(newStatusFile(values, "sk", NOW)).toBe(`---\nmanual_updated: "${NOW}"\n---\n\n> **Fáza:** ${values.phase}\n> **Ďalší krok:** ${values.nextStep}\n`);
+    expect(newStatusFile(values, "cs", NOW)).toBe(`---\nmanual_updated: "${NOW}"\n---\n\n> **Fáze:** ${values.phase}\n> **Další krok:** ${values.nextStep}\n`);
+    expect(stageOf(newStatusFile(values, "cs", NOW))).toMatchObject({ phase: values.phase, nextStep: values.nextStep });
     expect(caseStatusLanguage("cs", "sk")).toBe("cs");
     expect(caseStatusLanguage(undefined, "cz")).toBe("cs");
     expect(caseStatusLanguage(undefined, undefined)).toBe("sk");
@@ -177,14 +198,34 @@ describe("kde prípad stojí: zápis do _STATUS.md", () => {
   test("zápis: kontrola obsahu, odmietnutie zmeneného súboru, založenie nového len cez createOnly", async () => {
     const skeleton = statusSkeleton("sk");
     const client = memoryClient(skeleton);
-    await writeMatterStatus(client, "ws", "K/A/_STATUS.md", { exists: true, values, original: { phase: "", nextStep: "" }, language: "sk" });
-    expect(client.writes).toEqual([{ path: "K/A/_STATUS.md", content: setStageLines(skeleton, values, "sk"), expectedContent: skeleton }]);
+    await writeMatterStatus(client, "ws", "K/A/_STATUS.md", { exists: true, values, original: { phase: "", nextStep: "" }, language: "sk", todayIso: NOW });
+    expect(client.writes).toEqual([{ path: "K/A/_STATUS.md", content: setManualUpdated(setStageLines(skeleton, values, "sk"), NOW), expectedContent: skeleton }]);
     // Súbor medzitým ukazuje iné hodnoty, než videl advokát: nič sa nezapíše.
-    await expect(writeMatterStatus(client, "ws", "K/A/_STATUS.md", { exists: true, values: { phase: "Iné", nextStep: "" }, original: { phase: "", nextStep: "" }, language: "sk" })).rejects.toThrow("case_changed");
+    await expect(writeMatterStatus(client, "ws", "K/A/_STATUS.md", { exists: true, values: { phase: "Iné", nextStep: "" }, original: { phase: "", nextStep: "" }, language: "sk", todayIso: NOW })).rejects.toThrow("case_changed");
     expect(client.writes).toHaveLength(1);
-    await expect(writeMatterStatus(client, "ws", "K/A/_STATUS.md", { exists: true, values: { phase: "a\nb", nextStep: "" }, original: values, language: "sk" })).rejects.toThrow("invalid_stage");
+    await expect(writeMatterStatus(client, "ws", "K/A/_STATUS.md", { exists: true, values: { phase: "a\nb", nextStep: "" }, original: values, language: "sk", todayIso: NOW })).rejects.toThrow("invalid_stage");
     const fresh = memoryClient(null);
-    await writeMatterStatus(fresh, "ws", "K/A/_STATUS.md", { exists: false, values, original: { phase: "", nextStep: "" }, language: "cs" });
-    expect(fresh.writes).toEqual([{ path: "K/A/_STATUS.md", content: newStatusFile(values, "cs"), createOnly: true }]);
+    await writeMatterStatus(fresh, "ws", "K/A/_STATUS.md", { exists: false, values, original: { phase: "", nextStep: "" }, language: "cs", todayIso: NOW });
+    expect(fresh.writes).toEqual([{ path: "K/A/_STATUS.md", content: newStatusFile(values, "cs", NOW), createOnly: true }]);
+  });
+
+  test("saveCaseStage (volá ho stránka): existujúci súbor sa upraví, chýbajúci založí v jazyku prípadu, nečitateľný sa nezakladá", async () => {
+    const shown = { phase: "", nextStep: "" };
+    const skeleton = statusSkeleton("sk");
+    const existing = memoryClient(skeleton);
+    const input = { path: "A", records: [], manualStatus: readManualStatus(skeleton, [], NOW) };
+    await saveCaseStage(existing, "ws", "K/A/_STATUS.md", { input, problems: [] }, values, shown, NOW);
+    expect(existing.writes).toHaveLength(1);
+    expect(existing.writes[0]).toMatchObject({ expectedContent: skeleton });
+    expect(stageOf(existing.content ?? "")).toEqual({ phase: values.phase, nextStep: values.nextStep });
+
+    const missing = memoryClient(null);
+    await saveCaseStage(missing, "ws", "K/A/_STATUS.md", { input: { path: "A", records: [], cardFrontmatter: { jurisdiction: "cz" } }, problems: [] }, values, shown, NOW);
+    expect(missing.writes).toEqual([{ path: "K/A/_STATUS.md", content: newStatusFile(values, "cs", NOW), createOnly: true }]);
+
+    // Súbor existuje, ale čítanie ho nahlásilo ako chybný: nezakladá sa nanovo, zápis zlyhá pri jeho čítaní.
+    const broken = memoryClient("# S\n<!-- okf:render:deadlines:start -->\n");
+    await expect(saveCaseStage(broken, "ws", "K/A/_STATUS.md", { input: { path: "A", records: [] }, problems: [{ path: "A/_STATUS.md" }] }, values, shown, NOW)).rejects.toThrow(RenderConflictError);
+    expect(broken.writes).toHaveLength(0);
   });
 });
