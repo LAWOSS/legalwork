@@ -1,5 +1,5 @@
 /** Ask live app renderers before any native teardown or update installation. */
-export function createShutdownGuard({ getWindows, isQuitting, shouldSkipClose }) {
+export function createShutdownGuard({ getWindows, isQuitting, shouldSkipClose = undefined }) {
   let pending = null;
   const closing = new WeakSet();
   const checkingClose = new WeakSet();
