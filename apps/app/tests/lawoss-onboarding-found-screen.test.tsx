@@ -154,6 +154,8 @@ describe("veta návrhu a predvolená úroveň sa zhodujú (MČ 19. 10.)", () => 
   const shapes: [string, OnboardingSuggestion, string, string][] = [
     // N-9 (22. 10. 2026): najslabší signál netvrdí „Vyzerá to ako klient“; predvolený ostáva klient.
     ["obyčajné podpriečinky", base({ root: "/p/LAWOSS-synteticke-data", level: "client", score: 0.5, signals: ["plain_directories"] }), "Neviem s istotou, čo tento priečinok je.", "client"],
+    // Živý test 30. 11. 2026: klient so `Spisy/` a tromi prípadmi v strome nemá vetu „Neviem s istotou“.
+    ["obyčajné podpriečinky s prípadmi v strome", base({ level: "client", score: 0.5, signals: ["plain_directories"], units: [{ path: "", matters: [{ path: "Spisy/A", name: "A" }, { path: "Spisy/B", name: "B" }, { path: "Spisy/C", name: "C" }], matterCount: 3, files: 4, exact: true }] }), "Vyzerá to ako klient Novák.", "client"],
     ["karta klienta", base({ level: "client", marked: true, score: 1, signals: ["client_card"] }), "Vyzerá to ako klient Novák.", "client"],
     ["istá prax", base({ level: "practice", score: 0.83, signals: ["legal_form_children"], clients }), "Vyzerá to ako celá prax: 2 klienti.", "practice"],
     ["označená prax", base({ level: "practice", marked: true, score: 1, signals: ["office_config"], clients }), "Vyzerá to ako celá prax: 2 klienti.", "practice"],

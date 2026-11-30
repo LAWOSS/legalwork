@@ -48,10 +48,15 @@ export function foundProposal(suggestion: OnboardingSuggestion): { key: Proposal
   // N-A7-3: priečinok s kódom iného klienta vo vnútri klienta nie je prípad; ponúkne sa vonkajší klient (MČ 23. 10. 2026).
   if (nestedInClient(suggestion)) return { key: "nestedClientFound", level: "matter" };
   if (suggestion.level === "matter") return { key: "matterFound", level: "matter" };
-  // Len obyčajné podpriečinky (najslabší signál, istota 0,5): appka netvrdí „Vyzerá to ako klient“ (N-9, R1 bod 1 P2).
-  if (suggestion.level === "client" && !(suggestion.signals.length === 1 && suggestion.signals[0] === "plain_directories")) return { key: "clientFound", level: "client" };
+  // Len obyčajné podpriečinky (najslabší signál, istota 0,5): appka netvrdí „Vyzerá to ako klient“ (N-9, R1 bod 1 P2),
+  // ibaže náhľad stromu v koreni našiel prípady (napr. `Spisy/<prípad>`); vtedy by „Neviem s istotou“ protirečilo stromu
+  // s klientom a jeho prípadmi (živý test 30. 11. 2026).
+  if (suggestion.level === "client" && !(onlyPlainDirectories(suggestion) && !rootHasMatters(suggestion))) return { key: "clientFound", level: "client" };
   return { key: "unknownFound", level: "client" };
 }
+
+const onlyPlainDirectories = (suggestion: OnboardingSuggestion): boolean => suggestion.signals.length === 1 && suggestion.signals[0] === "plain_directories";
+const rootHasMatters = (suggestion: OnboardingSuggestion): boolean => (suggestion.units?.find((unit) => unit.path === "")?.matterCount ?? 0) > 0;
 
 export const initialFoundLevel = (suggestion: OnboardingSuggestion): FoundLevel => foundProposal(suggestion).level;
 
