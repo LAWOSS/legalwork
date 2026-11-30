@@ -19,6 +19,8 @@ ORG = "Omni-Legal-Products"
 REPO = f"{ORG}/lawoss"
 GROUP = "lawoss-macos-isolated"
 BASE = "dev"
+LANES = {"tests": ".github/workflows/ci-tests.yml", "runtime": ".github/workflows/ci-desktop-packaging.yml",
+         "package": ".github/workflows/ci-desktop-packaging.yml"}
 IMAGE = "ghcr.io/cirruslabs/macos-sequoia-base@sha256:8386ef670c04b38e57bd0e97fe2cde6bc0598e1bcfba0212ecba1814e659a6b1"
 NET = Path("/Library/PrivilegedHelperTools/sk.lawoss.ci/softnet")
 NET_HASH = "2ea5572268f814317bc3944d1352032f1f4dafe00bfe453eefc64e9dc32627a3"
@@ -97,10 +99,11 @@ def admit(job, run, sha):
     if lane == "probe":
         require(run["event"] == "workflow_dispatch", "Probe requires an operator dispatch")
     else:
-        # A runner group restricted to workflows never serves pull_request jobs (their workflow ref is
+        # A pull_request job was not assigned to this workflow-restricted group (its workflow ref is
         # refs/pull/N/merge), so the operator dispatches the same workflow on the PR branch instead.
         branch = run.get("head_branch") or ""
-        require(run["event"] == "workflow_dispatch" and lane in {"tests", "runtime", "package"}
+        # A dispatch carries inputs: bind each lane to the workflow whose plain run is unsigned.
+        require(run["event"] == "workflow_dispatch" and run["path"] == LANES.get(lane)
                 and run["head_sha"] == sha and re.fullmatch(r"[A-Za-z0-9._/-]+", branch) and branch != BASE,
                 "Only an operator dispatch on the PR branch at the approved head is eligible")
         prs = api(f"repos/{REPO}/pulls?state=open&base={BASE}&head={ORG}:{branch}")

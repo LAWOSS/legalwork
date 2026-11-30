@@ -33,14 +33,16 @@ Skript pre jeden čakajúci job vytvorí čistý klon macOS 15, skontroluje arch
 
 ## Povinné kontroly PR
 
-Skupina obmedzená na workflow neobslúži joby z udalosti `pull_request`. Ich referencia workflow je `refs/pull/<číslo>/merge` a zoznam povolených workflow prijíma len vetvy, tagy a SHA, ktoré na nich ležia (skúška 30. 11. 2026 na PR 634: runner so zhodným štítkom job nedostal). Povinné macOS kontroly sa preto púšťajú ručným behom toho istého workflow na vetve PR. Kontroly sa pripíšu k hlave vetvy pod pôvodnými názvami.
+Pri skúške 30. 11. 2026 na PR 634 runner so zhodným štítkom job z udalosti `pull_request` nedostal, hoci skupina povoľovala workflow na testovacej merge SHA. Pravdepodobná príčina: referencia workflow takého jobu je `refs/pull/<číslo>/merge` a zoznam povolených workflow prijíma len vetvy, tagy a SHA, ktoré na nich ležia. Povinné macOS kontroly sa preto púšťajú ručným behom toho istého workflow na vetve PR. Kontroly sa pripíšu k hlave vetvy pod pôvodnými názvami.
+
+Ruleset `dev` vyžaduje z macOS len `legalwork-tests (macos-15)`. Na zlúčenie preto stačí `ci-tests.yml` a job `legalwork-tests`; balenie a runtime na macOS sú voliteľné.
 
 1. Over vlastný repozitár na oboch stranách PR a aktuálnu hlavu vetvy. Vetva musí obsahovať celý aktuálny `dev`, inak hlava nezodpovedá testovaciemu merge commitu a skript job odmietne. Schváľ obsah testovaného stromu a samotné workflow. Hlavu zisti cez `gh api repos/Omni-Legal-Products/lawoss/pulls/$PR --jq .head.sha`.
-2. Do povolených workflow skupiny pridaj `ci-tests.yml`, `ci-desktop-packaging.yml` a `sandbox-runtime.yml` s touto presnou SHA hlavy a načítaj späť obe nastavenia skupiny.
+2. Do povolených workflow skupiny pridaj `ci-tests.yml` s touto presnou SHA hlavy a načítaj späť obe nastavenia skupiny. Pre voliteľné balenie pridaj aj `ci-desktop-packaging.yml` a `sandbox-runtime.yml`.
 3. Nastav premennú repozitára `LAWOSS_LOCAL_MAC_SHA` na tú istú SHA. Koordinuj hodnotu s inými operátormi.
-4. Spusti ručný beh na vetve PR: `gh workflow run ci-tests.yml --ref $BRANCH` a `gh workflow run ci-desktop-packaging.yml --ref $BRANCH`. Výber sa týka jobov `legalwork-tests`, zostavenia sandbox runtime a `package-smoke` pre macOS ARM64. Ostatné joby bežia na hostovaných runneroch ako pri PR. Pokračuj len ak GitHub pri macOS jobe zobrazí štítok s testovanou SHA, číslom behu, pokusom a druhom jobu.
+4. Spusti ručný beh na vetve PR bez vstupov: `gh workflow run ci-tests.yml --ref $BRANCH`, pre voliteľné balenie aj `gh workflow run ci-desktop-packaging.yml --ref $BRANCH`. Výber sa týka jobu `legalwork-tests` a pri balení zostavenia sandbox runtime a `package-smoke` pre macOS ARM64. Skript prijme job len z workflow, ku ktorému jeho druh patrí. Ostatné joby bežia na hostovaných runneroch ako pri PR. Pokračuj len ak GitHub pri macOS jobe zobrazí štítok s testovanou SHA, číslom behu, pokusom a druhom jobu.
 5. Spusti vyššie uvedený skript pre konkrétne ID jobu a SHA hlavy. Pri ďalšom jobe použi nový klon; `package-smoke` čaká na runtime, preto najprv obslúž job runtime. Zmena hlavy alebo posun `dev` vyžaduje nové overenie.
-6. Po skončení odstráň premennú, ak stále obsahuje tvoju SHA, a zo skupiny vyber tri pridané položky. Bez zhodnej hodnoty workflow používa bežný GitHub runner.
+6. Po skončení odstráň premennú, ak stále obsahuje tvoju SHA, a zo skupiny vyber pridané položky. Bez zhodnej hodnoty workflow používa bežný GitHub runner.
 7. Do výsledku uveď URL jobu, hlavu, pokus, priradený runner, vykonané kroky a výsledok. Zlúčenie vyžaduje úspech povinných kontrol na GitHube pri aktuálnej hlave PR. Pri zlyhaní produktu uchovaj prvý zlyhaný krok a oprav potvrdenú príčinu. Produkčné podpisovanie má vlastný postup.
 
 Pri správe vykonávaj hostiteľský skript zo skontrolovanej kópie infraštruktúry. Kód kandidáta sa spúšťa v hosťovi. Klientske priečinky, hostiteľské prihlasovacie údaje a podpisové identity do VM nepatria.

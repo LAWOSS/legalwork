@@ -30,9 +30,15 @@ class AdmissionTest(unittest.TestCase):
                         [[{"head": {"sha": SHA, "repo": {"full_name": "fork/lawoss"}}}]], [[pr], {"behind_by": 1}]]:
             with self.subTest(replies=replies), patch.object(worker, "api", side_effect=replies), self.assertRaises(RuntimeError):
                 worker.admit(job, run, SHA)
-        for change in [{"event": "pull_request"}, {"head_sha": "b" * 40}, {"head_branch": "dev"}, {"head_branch": "a b"}]:
+        for change in [{"event": "pull_request"}, {"head_sha": "b" * 40}, {"head_branch": "dev"}, {"head_branch": "a b"},
+                       {"path": ".github/workflows/ci-desktop-packaging.yml"}]:
             with self.subTest(change=change), patch.object(worker, "api", side_effect=ok), self.assertRaises(RuntimeError):
                 worker.admit(job, {**run, **change}, SHA)
+        package = {**job, "labels": [f"lawoss-{SHA}-10-2-package"]}
+        with patch.object(worker, "api", side_effect=ok), self.assertRaises(RuntimeError):
+            worker.admit(package, run, SHA)
+        with patch.object(worker, "api", side_effect=ok):
+            worker.admit(package, {**run, "path": ".github/workflows/ci-desktop-packaging.yml"}, SHA)
 
     def test_rejects_mismatch(self):
         for change in [{"status": "completed"}, {"run_id": 9}, {"labels": ["macos-15"]},

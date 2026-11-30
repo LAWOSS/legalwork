@@ -79,7 +79,7 @@ test('real engine job cannot pass by silently skipping all engine fixtures', () 
   for (const suffix of ['managed-opencode.released.test.ts', 'scheduled-tasks/engine.test.ts', 'managed-opencode.search.e2e.test.ts', 'opencode-plugins/pdf-reading.integration.test.ts']) assert.ok(files.some(filename => filename.endsWith(suffix)), suffix);
 });
 
-// Skupina obmedzená na workflow joby z pull_request neobslúži (referencia refs/pull/N/merge), preto len ručný beh na vetve.
+// Job z pull_request skupina obmedzená na workflow nedostala (referencia refs/pull/N/merge), preto len ručný beh na vetve.
 test('only operator-dispatched macOS jobs at the reviewed revision use the isolated runner', () => {
   for (const [file, job, lane] of [
     ['ci-tests', 'legalwork-tests', 'tests'],

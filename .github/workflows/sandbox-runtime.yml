@@ -69,7 +69,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.targets.outputs.runtime) }}
     # An operator dispatches this workflow on the PR branch and provisions one isolated VM for that exact
-    # head commit and job attempt. PR-event jobs cannot use the group: its workflow allowlist rejects refs/pull.
+    # head commit and job attempt. A PR-event job was not assigned to the group (workflow ref refs/pull).
     runs-on: >-
       ${{ matrix.os == 'macos-15' && github.event_name == 'workflow_dispatch' &&
           github.repository == 'Omni-Legal-Products/lawoss' &&

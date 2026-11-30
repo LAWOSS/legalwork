@@ -474,7 +474,7 @@ jobs:
       !(github.event_name == 'workflow_dispatch' && (inputs.mac_signing_acceptance || inputs.windows_archive_acceptance || inputs.native_source_acceptance))
     # 🟡 LAWOSS: ruleset vyžaduje check `legalwork-tests (macos-15)` — meno z matrix.os.
     # An operator dispatches this workflow on the PR branch and provisions one isolated VM for that exact
-    # head commit and job attempt. PR-event jobs cannot use the group: its workflow allowlist rejects refs/pull.
+    # head commit and job attempt. A PR-event job was not assigned to the group (workflow ref refs/pull).
     runs-on: >-
       ${{ matrix.os == 'macos-15' && github.event_name == 'workflow_dispatch' &&
           github.repository == 'Omni-Legal-Products/lawoss' &&
