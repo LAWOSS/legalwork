@@ -28,7 +28,7 @@ import { appTodayTasks, buildToday, type TodayModel } from "./today-model";
 import { appTaskClient, useAppTasks } from "./app-tasks";
 import { agendaEvents, type AgendaEvent } from "./agenda-model";
 import { CandidatesPanel, ModeSwitch, MonthCalendar, type ViewMode } from "./agenda-views";
-import { CARDS_SHOWN, caseCards, cardDetails, cardStatus, clientTerm, inputCounts, type CardStatus, type CardTerm, type InputCounts } from "./client-cards";
+import { CARDS_SHOWN, caseCards, caseEvents, cardDetails, cardStatus, clientTerm, inputCounts, type CardStatus, type CardTerm, type InputCounts } from "./client-cards";
 import { DeadlineStrip, liteText } from "./pages/today-page";
 import { useMinuteTick } from "./live";
 import { useUiMode, type UiMode } from "./ui-mode";
@@ -94,9 +94,13 @@ export function ClientOverviewFrom({ nav, workspaceId, mode }: { nav: PublishedC
     const foreignFolders = (data.foreignClientFolders ?? []).filter((path) => ownFolder(path.split("/").slice(0, -1).join("/")))
       .map((path) => path.slice(path.lastIndexOf("/") + 1));
     // Typ práce aj fáza a ďalší krok z tých istých súborov ako detail prípadu (views.ts).
-    const views = ownInputs.map((input) => [input.path, buildMatterViews(input, todayIso)] as const);
+    const views = ownInputs.map((input) => [input.path, buildMatterViews(input, todayIso), input] as const);
     const kinds = Object.fromEntries(views.map(([path, view]) => [path, familyNames(view.families, locale)]).filter(([, names]) => names));
-    const statuses = Object.fromEntries(views.map(([path, view]) => [path, { ...cardStatus(view), ...cardDetails(view) }]));
+    // Os udalostí karty len z vlastných záznamov prípadu (`caseEvents`).
+    const statuses = Object.fromEntries(views.map(([, view, input]) => {
+      const events = caseEvents(input);
+      return [input.path, { ...cardStatus(view), ...cardDetails(view), ...(events.length ? { events } : {}) }];
+    }));
     // Len vlastní klienti: `own` nesie všetkých klientov prehľadu, Domov nemá rátať priečinky na nezaradené iných.
     const source = { ...own, inputs: ownInputs, clients: ownClients };
     // N-A5-4: úlohy z „Nová úloha“ tohto klienta (projekt = jeho priečinok) aj na jeho osi a v mesiaci.
