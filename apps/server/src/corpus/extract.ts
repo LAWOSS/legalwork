@@ -45,14 +45,16 @@ export function officeText(bytes: Uint8Array, extension: string) {
     return true;
   } });
   const decode = (bytes: Uint8Array) => new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  const strings = files["xl/sharedStrings.xml"] ? [...decode(files["xl/sharedStrings.xml"]).matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map(match => xmlText(match[1])) : [];
+  // SpreadsheetML smie mať prefix menného priestoru (`<x:row>`, `<ns0:c>` z openpyxl/lxml); bez neho by hárok ostal bez buniek.
+  const strings = files["xl/sharedStrings.xml"] ? [...decode(files["xl/sharedStrings.xml"]).matchAll(/<(?:\w+:)?si\b[^>]*>([\s\S]*?)<\/(?:\w+:)?si>/g)].map(match => xmlText(match[1])) : [];
   return Object.entries(files).filter(([name]) => name !== "xl/sharedStrings.xml").sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([name, bytes]) => {
     const xml = decode(bytes);
     if (extension !== ".xlsx") return `[${name}]\n${xmlText(xml)}`;
-    return `[${name}]\n` + [...xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)].map(row => [...row[1].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)].map(cell => {
-      const value = cell[2].match(/<v\b[^>]*>([\s\S]*?)<\/v>/)?.[1];
+    return `[${name}]\n` + [...xml.matchAll(/<(?:\w+:)?row\b[^>]*>([\s\S]*?)<\/(?:\w+:)?row>/g)].map(row => [...row[1].matchAll(/<(?:\w+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?c>)/g)].map(cell => {
+      const body = cell[2] ?? "";
+      const value = body.match(/<(?:\w+:)?v\b[^>]*>([\s\S]*?)<\/(?:\w+:)?v>/)?.[1];
       if (/\bt="s"/.test(cell[1])) return strings[Number(value)] ?? "";
-      return value === undefined ? xmlText(cell[2]) : xmlText(value);
+      return value === undefined ? xmlText(body) : xmlText(value);
     }).join("\t")).join("\n");
   }).join("\n\n");
 }

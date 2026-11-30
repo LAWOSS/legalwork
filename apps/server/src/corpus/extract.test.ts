@@ -12,6 +12,18 @@ import { OcrService } from "../ocr/service.js";
 test("extracts XLSX shared strings/values, slide text and OpenDocument content", () => {
   const xlsx = zipSync({ "xl/sharedStrings.xml": strToU8('<sst><si><t>Germany</t></si></sst>'), "xl/worksheets/sheet1.xml": strToU8('<worksheet><row><c t="s"><v>0</v></c><c><v>42</v></c></row></worksheet>') });
   expect(officeText(xlsx, ".xlsx")).toContain("Germany\t42");
+  // openpyxl/lxml zapisujú SpreadsheetML s prefixom menného priestoru; bunky, vložené reťazce aj vypočítané hodnoty ostávajú.
+  const ns = 'xmlns:ns0="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+  const prefixed = zipSync({
+    "xl/sharedStrings.xml": strToU8(`<ns0:sst ${ns}><ns0:si><ns0:t>Spoločný reťazec</ns0:t></ns0:si></ns0:sst>`),
+    "xl/worksheets/sheet1.xml": strToU8(`<ns0:worksheet ${ns}><ns0:cols><ns0:col min="1" max="1"/></ns0:cols><ns0:sheetData>`
+      + '<ns0:row r="1"><ns0:c r="A1" t="inlineStr"><ns0:is><ns0:t>Položka</ns0:t></ns0:is></ns0:c><ns0:c r="B1" s="1"/><ns0:c r="C1" t="s"><ns0:v>0</ns0:v></ns0:c></ns0:row>'
+      + '<ns0:row r="2"><ns0:c r="A2" t="n"><ns0:v>19.25</ns0:v></ns0:c><ns0:c r="B2"><ns0:f>ROUND(A2*6,2)</ns0:f><ns0:v>115.50</ns0:v></ns0:c></ns0:row>'
+      + "</ns0:sheetData></ns0:worksheet>"),
+  });
+  const sheet = officeText(prefixed, ".xlsx");
+  expect(sheet).toContain("Položka\t\tSpoločný reťazec");
+  expect(sheet).toContain("19.25\t115.50");
   expect(officeText(zipSync({ "ppt/slides/slide1.xml": strToU8('<p:sld><a:p><a:t>Assignment &amp; consent</a:t></a:p></p:sld>') }), ".pptx")).toContain("Assignment & consent");
   expect(officeText(zipSync({ "content.xml": strToU8('<text:p>Contract term</text:p>') }), ".odt")).toContain("Contract term");
 });
