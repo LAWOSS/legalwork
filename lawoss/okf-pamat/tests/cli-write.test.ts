@@ -208,12 +208,12 @@ test("updating a record requires the exact revision from read", () => {
   const token = revision(dir, original.id);
   assert.equal(runCli(["write", dir, "--file", file, "--reason", "update", "--if-revision", token, "--apply"]).code, 0);
   assert.notEqual(revision(dir, original.id), token);
-  const stale = { ...next, deadlines: ["2026-11-30"], timeline: [...next.timeline, { date: original.updated, text: "ďalší návrh" }] };
+  const stale = { ...next, deadlines: ["2099-12-31"], timeline: [...next.timeline, { date: original.updated, text: "ďalší návrh" }] };
   const result = runCli(["write", dir, "--file", navrh(dir, stale), "--reason", "stale", "--if-revision", token, "--apply"]);
   assert.equal(result.code, 1);
   assert.match(result.out, /revízi|revision/);
   assert.match(runCli(["read", dir]).out, /2026-10-31/);
-  assert.doesNotMatch(runCli(["read", dir]).out, /2026-11-30/);
+  assert.doesNotMatch(runCli(["read", dir]).out, /2099-12-31/);
 });
 
 test("external same-day edit without history is still detected by proposal revision", () => {
