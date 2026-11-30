@@ -8,7 +8,7 @@ test('unit-tests runs macOS Electron shutdown only on tip push, with hard retrie
   const job = workflow.split('\n  unit-tests:\n')[1]?.split('\n  legalwork-tests:\n')[0];
   assert.ok(job, 'The normal unit-tests job must exist');
   // PRs and isolated runs for the selected SHA use Linux. A tip push also runs Electron on macOS.
-  const isolatedRun = "(github.event_name == 'workflow_dispatch' && vars.LAWOSS_LOCAL_MAC_SHA == github.sha)";
+  const isolatedRun = "((github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)))) && vars.LAWOSS_LOCAL_MAC_SHA == github.sha)";
   const matrix = job.match(/^\s+os: (.+)$/m);
   assert.equal(
     matrix?.[1],
