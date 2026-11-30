@@ -3167,6 +3167,10 @@ async function createMainWindow() {
     flushPendingDeepLinks();
   });
 
+  mainWindow.webContents.on("did-finish-load", () => {
+    flushPendingDeepLinks();
+  });
+
   // While dictation is armed (or a recording is finishing), closing the
   // window would kill the renderer that hosts the capture pipeline — hide it
   // instead. Quit and update installation close for real via the quit flag.
@@ -3188,14 +3192,11 @@ async function createMainWindow() {
       appTray.displayCloseHint();
     }
   });
-  shutdownGuard.protect(mainWindow);
-  mainWindow.webContents.on("did-finish-load", () => {
-    flushPendingDeepLinks();
-  });
 
   mainWindow.on("show", () => {
     syncBackgroundPresence();
   });
+  shutdownGuard.protect(mainWindow);
 
   mainWindow.on("closed", () => {
     browserPanel.destroy(mainWindow);

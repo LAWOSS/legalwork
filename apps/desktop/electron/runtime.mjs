@@ -1427,7 +1427,11 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
       return;
     }
 
-    const result = await runShellCommand("ps", ["-Ao", "pid=,ppid=,command="], { timeoutMs: 5000 });
+    const result = spawnSync("ps", ["-Ao", "pid=,ppid=,command="], {
+      encoding: "utf8",
+      timeout: 5000,
+      windowsHide: true,
+    });
     const rows = String(result.stdout ?? "").split(/\r?\n/);
     const sidecars = [];
     const children = new Map();
