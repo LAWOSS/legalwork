@@ -1,0 +1,126 @@
+/**
+ * LAWOSS: HTTP hranica datových schránok. Správu schránok (heslo v tele požiadavky) smie len hostiteľ appky
+ * (`host-token`); čítanie, import a odoslanie volá appka aj nástroje agenta v rámci klienta (`client`). Odoslanie
+ * tu nemá vlastnú autoritu: rozhoduje natívny dialóg v `send.ts`. Žiadna odpoveď nenesie heslo.
+ */
+import { z } from "zod";
+import type { ApprovalService } from "../../approvals.js";
+import { ApiError } from "../../errors.js";
+import { addRoute, type RequestContext, type Route } from "../../routes/registry.js";
+import type { ServerConfig, TokenScope, WorkspaceInfo } from "../../types.js";
+import { createConcurrencyLimiter } from "../concurrency-limiter.js";
+import { createHostDecisionPort, type HostDecisionPort } from "../host-decision.js";
+import { asApiError } from "./errors.js";
+import { importMessage } from "./import.js";
+import type { DataBoxInfo, MessageEnvelope } from "./isds-runtime.js";
+import {
+  accountIdSchema, addAccountSchema, agentAccount, DIRECTION, findQuerySchema, importBodySchema, listMessagesQuerySchema, messageIdSchema,
+  sendBodySchema, updateAccountSchema,
+} from "./model.js";
+import { sendDataMessage, sendResponse } from "./send.js";
+import { createDataBoxStore, type DataBoxStore, type IsdsClientFactory } from "./store.js";
+
+const MAX_FOUND = 50;
+
+function messageRow(envelope: MessageEnvelope) {
+  return {
+    id: envelope.id, annotation: envelope.annotation, sender: envelope.senderName, senderBoxId: envelope.senderBoxId,
+    recipient: envelope.recipientName, recipientBoxId: envelope.recipientBoxId, deliveryTime: envelope.deliveryTime,
+    acceptanceTime: envelope.acceptanceTime, status: envelope.statusText,
+  };
+}
+
+function boxRow(box: DataBoxInfo) {
+  return { id: box.id, name: box.name, ic: box.ic, type: box.type, address: box.address, publicAuthority: box.effectiveOvm };
+}
+
+export function registerDataBoxRoutes(options: {
+  routes: Route[]; config: ServerConfig; approvals: ApprovalService;
+  jsonResponse: (data: unknown, status?: number) => Response;
+  readJsonBodyLimited: (request: Request, maxBytes: number) => Promise<Record<string, unknown>>;
+  ensureWritable: (config: ServerConfig) => void;
+  requireClientScope: (ctx: RequestContext, scope: TokenScope) => void;
+  resolveWorkspace: (config: ServerConfig, id: string) => Promise<WorkspaceInfo>;
+  /** Test injection only; never sourced from HTTP or configuration. */
+  host?: HostDecisionPort; clientFor?: IsdsClientFactory; store?: DataBoxStore;
+}): void {
+  const { routes, config, jsonResponse } = options;
+  const store = options.store ?? createDataBoxStore(config, { ...(options.clientFor ? { clientFor: options.clientFor } : {}) });
+  const host = options.host ?? createHostDecisionPort(options.approvals, config);
+  // One message is tens of megabytes while it is decoded; a second download waits instead of doubling that (RAM budget).
+  const oneAtATime = createConcurrencyLimiter(1);
+
+  /** Every handler parses its input with zod and speaks ISDS only through here, so both failures get one shape. */
+  const route = (method: string, path: string, auth: "client" | "host-token", handler: (ctx: RequestContext) => Promise<Response>) =>
+    addRoute(routes, method, path, auth, async (ctx) => {
+      try { return await handler(ctx); }
+      catch (error) {
+        if (error instanceof z.ZodError) throw new ApiError(400, "data_box_input", "The data box request is not valid.", { fields: error.issues.map((issue) => issue.path.join(".")) });
+        throw asApiError(error);
+      }
+    });
+  const body = (ctx: RequestContext) => options.readJsonBodyLimited(ctx.request, 64 * 1024);
+  const query = (ctx: RequestContext) => Object.fromEntries(ctx.url.searchParams);
+  const workspaceOf = (ctx: RequestContext) => {
+    options.requireClientScope(ctx, "collaborator");
+    return options.resolveWorkspace(config, ctx.params.id ?? "");
+  };
+  const box = (ctx: RequestContext) => accountIdSchema.parse(ctx.params.box);
+
+  const settings = "/lawoss/datove-schranky";
+  route("GET", settings, "host-token", async () => jsonResponse({ accounts: await store.list() }));
+  route("POST", settings, "host-token", async (ctx) => {
+    options.ensureWritable(config);
+    return jsonResponse({ account: await store.add(addAccountSchema.parse(await body(ctx))) }, 201);
+  });
+  route("PATCH", `${settings}/:box`, "host-token", async (ctx) => {
+    options.ensureWritable(config);
+    return jsonResponse({ account: await store.update(box(ctx), updateAccountSchema.parse(await body(ctx))) });
+  });
+  route("DELETE", `${settings}/:box`, "host-token", async (ctx) => {
+    options.ensureWritable(config);
+    await store.remove(box(ctx));
+    return jsonResponse({ removed: true });
+  });
+
+  const scoped = "/workspace/:id/datove-schranky";
+  route("GET", scoped, "client", async (ctx) => {
+    await workspaceOf(ctx);
+    return jsonResponse({ accounts: (await store.list()).map(agentAccount) });
+  });
+  route("GET", `${scoped}/:box/zpravy`, "client", async (ctx) => {
+    await workspaceOf(ctx);
+    const input = listMessagesQuerySchema.parse(query(ctx));
+    const page = await store.use(box(ctx), (client) => client.listMessages({
+      direction: DIRECTION[input.smer], offset: input.offset, limit: input.limit,
+      ...(input.od ? { from: input.od } : {}), ...(input.do ? { to: input.do } : {}),
+    }));
+    return jsonResponse({ messages: page.messages.map(messageRow), nextOffset: page.nextOffset });
+  });
+  route("GET", `${scoped}/:box/hledat`, "client", async (ctx) => {
+    await workspaceOf(ctx);
+    const input = findQuerySchema.parse(query(ctx));
+    const found = await store.use(box(ctx), (client) => client.findDataBox({
+      ...(input.dbId ? { dbId: input.dbId } : {}), ...(input.ic ? { ic: input.ic } : {}), ...(input.nazev ? { name: input.nazev } : {}),
+    }));
+    return jsonResponse({ boxes: found.slice(0, MAX_FOUND).map(boxRow), truncated: found.length > MAX_FOUND });
+  });
+  route("POST", `${scoped}/:box/zpravy/:message/import`, "client", async (ctx) => {
+    options.ensureWritable(config);
+    const workspace = await workspaceOf(ctx);
+    const input = importBodySchema.parse(await body(ctx));
+    const messageId = messageIdSchema.parse(ctx.params.message);
+    return jsonResponse(await oneAtATime(() => store.use(box(ctx), (client, account) => importMessage({
+      client, account, root: workspace.path, matter: input.spis, messageId, direction: DIRECTION[input.smer],
+    }))));
+  });
+  route("POST", `${scoped}/:box/odeslat`, "client", async (ctx) => {
+    options.ensureWritable(config);
+    const workspace = await workspaceOf(ctx);
+    const input = sendBodySchema.parse(await body(ctx));
+    const id = box(ctx);
+    return jsonResponse(sendResponse(await store.use(id, (client, account) => sendDataMessage({
+      host, client, account, currentAccount: () => store.get(id), workspace: { id: workspace.id, path: workspace.path }, signal: ctx.request.signal,
+    }, input))));
+  });
+}

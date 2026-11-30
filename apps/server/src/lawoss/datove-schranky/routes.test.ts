@@ -1,0 +1,106 @@
+// LAWOSS: správa datových schránok cez HTTP. Syntetické údaje, ISDS je v pamäti (test-support/fixtures.ts).
+import { afterEach, expect, test } from "bun:test";
+import { rm } from "node:fs/promises";
+import type { Actor } from "../../types.js";
+import { connectedBox, harness, PASSWORD, USERNAME, type Harness } from "./test-support/fixtures.js";
+
+const open: Harness[] = [];
+afterEach(async () => { for (const h of open.splice(0)) { await h.dispose(); await rm(h.root, { recursive: true, force: true }); } });
+async function start() { const h = await harness(); open.push(h); return h; }
+const COLLABORATOR: Actor = { type: "remote", scope: "collaborator" };
+
+test("adding a box verifies the credentials with ISDS first and stores what ownerInfo returned", async () => {
+  const h = await start();
+  const added = await h.call("POST", "/lawoss/datove-schranky", { body: { label: " Kancelář ", environment: "test", username: USERNAME, password: PASSWORD } });
+  expect(added.status).toBe(201);
+  expect(added.json).toMatchObject({ account: { label: "Kancelář", environment: "test", username: USERNAME, ownDbId: "adv0001", ownName: "Advokát Zkušební", allowSend: false, credentialState: "ok" } });
+  expect(h.isds.calls).toEqual(["ownerInfo"]);
+  const listed = await h.call("GET", "/lawoss/datove-schranky");
+  expect(listed.json).toMatchObject({ accounts: [{ ownDbId: "adv0001", allowSend: false }] });
+  expect(listed.text).not.toContain(PASSWORD);
+  expect(added.text).not.toContain(PASSWORD);
+  expect(listed.text).not.toContain("password\"");
+});
+
+test("credentials ISDS refuses are not saved", async () => {
+  const h = await start();
+  const refused = await h.call("POST", "/lawoss/datove-schranky", { body: { label: "Kancelář", environment: "test", username: USERNAME, password: "spatne-heslo-123" } });
+  expect(refused).toMatchObject({ status: 422, json: { code: "data_box_auth" } });
+  expect(refused.text).not.toContain("spatne-heslo-123");
+  expect(await h.call("GET", "/lawoss/datove-schranky")).toMatchObject({ json: { accounts: [] } });
+});
+
+test("an expired password is reported as such and nothing is saved", async () => {
+  const h = await start();
+  h.isds.failNext("ownerInfo", { kind: "password_expired", message: "Platnost hesla vypršela" });
+  const refused = await h.call("POST", "/lawoss/datove-schranky", { body: { label: "Kancelář", environment: "test", username: USERNAME, password: PASSWORD } });
+  expect(refused).toMatchObject({ status: 422, json: { code: "data_box_password_expired" } });
+  expect(await h.call("GET", "/lawoss/datove-schranky")).toMatchObject({ json: { accounts: [] } });
+});
+
+test("the same box cannot be connected twice, and malformed input is refused before ISDS is asked", async () => {
+  const h = await start();
+  await connectedBox(h);
+  const again = await h.call("POST", "/lawoss/datove-schranky", { body: { label: "Znovu", environment: "test", username: USERNAME, password: PASSWORD } });
+  expect(again).toMatchObject({ status: 409, json: { code: "data_box_account_exists" } });
+  const before = h.isds.calls.length;
+  const invalid = await h.call("POST", "/lawoss/datove-schranky", { body: { label: "X", environment: "staging", username: USERNAME, password: PASSWORD, extra: true } });
+  expect(invalid).toMatchObject({ status: 400, json: { code: "data_box_input" } });
+  expect(h.isds.calls.length).toBe(before);
+});
+
+test("sending is off until switched on, and removing a box forgets it", async () => {
+  const h = await start();
+  const id = await connectedBox(h);
+  const on = await h.call("PATCH", `/lawoss/datove-schranky/${id}`, { body: { allowSend: true } });
+  expect(on.json).toMatchObject({ account: { id, allowSend: true } });
+  expect(on.text).not.toContain(PASSWORD);
+  expect(await h.call("DELETE", `/lawoss/datove-schranky/${id}`)).toMatchObject({ status: 200, json: { removed: true } });
+  expect(await h.call("GET", "/lawoss/datove-schranky")).toMatchObject({ json: { accounts: [] } });
+  expect(await h.call("DELETE", `/lawoss/datove-schranky/${id}`)).toMatchObject({ status: 404, json: { code: "data_box_account_not_found" } });
+  expect(await h.call("PATCH", "/lawoss/datove-schranky/not-an-id", { body: { allowSend: true } })).toMatchObject({ status: 400 });
+});
+
+test("a new password is verified against the same box before it replaces the old one", async () => {
+  const h = await start();
+  const id = await connectedBox(h);
+  const wrong = await h.call("PATCH", `/lawoss/datove-schranky/${id}`, { body: { password: "jine-heslo-456" } });
+  expect(wrong).toMatchObject({ status: 422, json: { code: "data_box_auth" } });
+  // The stored password still works: the refused one did not replace it.
+  const listed = await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy`, { actor: COLLABORATOR });
+  expect(listed.status).toBe(200);
+});
+
+test("only the host manages boxes; a client of a workspace sees them without the user name", async () => {
+  const h = await start();
+  const id = await connectedBox(h);
+  for (const [method, path] of [["GET", "/lawoss/datove-schranky"], ["POST", "/lawoss/datove-schranky"], ["DELETE", `/lawoss/datove-schranky/${id}`]] as const) {
+    expect((await h.call(method, path, { actor: COLLABORATOR, body: {} })).status).toBe(401);
+  }
+  const seen = await h.call("GET", "/workspace/ws_ds/datove-schranky", { actor: COLLABORATOR });
+  expect(seen.json).toEqual({ accounts: [{ id, label: "Kancelář", environment: "test", ownDbId: "adv0001", ownName: "Advokát Zkušební", allowSend: false, credentialState: "ok" }] });
+  expect(seen.text).not.toContain(USERNAME);
+});
+
+test("messages are listed by direction and a search needs a criterion", async () => {
+  const h = await start();
+  const id = await connectedBox(h);
+  const received = await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy?smer=prijate&od=2026-04-01`, { actor: COLLABORATOR });
+  expect(received.json).toMatchObject({ messages: [{ id: "9001", annotation: "Usnesení", sender: "Okresní soud Syntetický", status: "Dodána (nedoručena)" }], nextOffset: null });
+  await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy?smer=odeslane`, { actor: COLLABORATOR });
+  expect(h.isds.calls.slice(-2)).toEqual(["listMessages:received", "listMessages:sent"]);
+  expect((await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy?od=vcera`, { actor: COLLABORATOR })).status).toBe(400);
+  expect((await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/hledat`, { actor: COLLABORATOR })).status).toBe(400);
+  const found = await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/hledat?dbId=soud001`, { actor: COLLABORATOR });
+  expect(found.json).toMatchObject({ boxes: [{ id: "soud001", name: "Okresní soud Syntetický" }], truncated: false });
+});
+
+test("a password ISDS starts refusing later marks the box, and a working call clears the mark", async () => {
+  const h = await start();
+  const id = await connectedBox(h);
+  h.isds.failNext("listMessages:received", { kind: "password_expired", message: "Platnost hesla vypršela" });
+  expect(await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy`, { actor: COLLABORATOR })).toMatchObject({ status: 422, json: { code: "data_box_password_expired" } });
+  expect(await h.call("GET", "/lawoss/datove-schranky")).toMatchObject({ json: { accounts: [{ credentialState: "password_expired" }] } });
+  await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy`, { actor: COLLABORATOR });
+  expect(await h.call("GET", "/lawoss/datove-schranky")).toMatchObject({ json: { accounts: [{ credentialState: "ok" }] } });
+});
