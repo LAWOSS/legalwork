@@ -74,7 +74,7 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
   const [params] = useSearchParams();
   const { connection } = useOkfConnection();
   const running = useRef(false);
-  const [busy, setBusy] = useState<ActionId | "ask" | null>(null);
+  const [busy, setBusy] = useState<ActionId | "ask" | "setup" | null>(null);
   const [error, setError] = useState<unknown>(null);
   // „+ Nový rozhovor“ v bočnom strome zlyhal a priviedol sem: povedať to (pod tým aj medzera v modeli, ak je).
   const location = useLocation();
@@ -102,7 +102,7 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
   const input = data.inputs.find((entry) => entry.path === matter.path);
 
   // Rýchla akcia alebo vlastná veta z poľa chatu: tie isté kontroly a ten istý nový chat prípadu s pripravenou správou.
-  async function onAction(id: ActionId | "ask", request = "") {
+  async function onAction(id: ActionId | "ask" | "setup", request = "") {
     if (running.current || !matter || !target || meta.failed || !canActOnSource(data, target.workspace.id) || modelGap) return;
     const identity = { title: matter.title, matterRef: matter.matterRef, path: target.selected.path };
     const prompt = id === "ask" ? freeTextPrompt(request, identity, locale) : quickActionPrompt(id, identity, locale);
@@ -190,7 +190,7 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
   } : undefined;
 
   // Kľúč podľa veci: pri prechode na inú vec sa záložka, zvýraznenie aj potvrdenia vynulujú.
-  return <LiteMatterView key={matter.path} matter={matter} cockpit={cockpit} busy={busy} error={error} onAction={(id) => void onAction(id)} onAsk={(request) => void onAction("ask", request)}
+  return <LiteMatterView key={matter.path} matter={matter} cockpit={cockpit} busy={busy} error={error} onAction={(id) => void onAction(id)} onAsk={(request) => void onAction("ask", request)} onSetup={() => void onAction("setup")}
     documentsHref={ownerId ? workspaceViewRoute(ownerId, "files") : undefined}
     conversations={conversations.items} conversationsComplete={conversations.status !== "ready" || conversations.complete}
     conversationsError={conversations.status === "error" ? conversations.retry ?? (() => {}) : undefined} onContinue={(c) => void onContinue(c)}
@@ -203,7 +203,7 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
     meta={meta} focusDeadline={params.get("lehota")} />;
 }
 
-export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, conversations = [], conversationsComplete = true, conversationsError, onContinue, onFiles, saved = null, modelGap = null, sourceReady = true, scopePaths = [], existingMemorySources = [], truths = {}, client, meta, focusDeadline = null, views, access, onRename, viewsEdit, readState = "fresh", documentsHref }: {
+export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, onSetup, conversations = [], conversationsComplete = true, conversationsError, onContinue, onFiles, saved = null, modelGap = null, sourceReady = true, scopePaths = [], existingMemorySources = [], truths = {}, client, meta, focusDeadline = null, views, access, onRename, viewsEdit, readState = "fresh", documentsHref }: {
   matter: MatterOverview;
   /** Prehľad podľa oblasti a typu práce (`buildMatterViews`); bez neho záložka ostane pri pevných sekciách. */
   views?: MatterViews;
@@ -217,7 +217,9 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
   scopePaths?: readonly string[];
   existingMemorySources?: readonly string[];
   cockpit: LiteCockpit | null;
-  busy: ActionId | "ask" | null;
+  busy: ActionId | "ask" | "setup" | null;
+  /** Prázdny spis: asistent prejde dokumenty a navrhne záznamy (rýchla akcia `setup`). */
+  onSetup?: () => void;
   error: unknown;
   onAction: (id: ActionId) => void;
   /** Vlastná veta z poľa chatu: nový chat prípadu s pripravenou správou (rovnako ako rýchla akcia). */
@@ -365,6 +367,12 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
         <div className="lw-status warn lw-matter-model-gap" role="status" data-lawoss-lite="model-gap" data-gap={modelGap}>
           <span>{text(MODEL_GAP_TEXT[modelGap])}</span>
           <Link to={AI_SETTINGS_PATH}>{text("model_gap_open")}</Link>
+        </div>
+      ) : null}
+      {onSetup && !modelGap && sourceReady && cockpit && cockpit.facts.length === 0 && cockpit.parties.length === 0 && cockpit.tasks.length === 0 ? (
+        <div className="lw-matter-setup" data-lawoss-matter-setup="">
+          <div><b>{text("setup_title")}</b><p>{text("setup_body")}</p></div>
+          <button type="button" className="lw-matter-setup-go" disabled={busy !== null} onClick={onSetup}>{text("setup_action")}</button>
         </div>
       ) : null}
       {error ? <div className="lw-status err" role="alert"><DiagnosticMessage value={error} fallback={text("action_error_generic")} /></div> : null}

@@ -27,8 +27,10 @@ export function summarizeFolder(listing: LegalworkWorkspaceDirectoryList) {
   return { files: files.length, folders: visible.length - files.length, markdown: markdown.length, documents };
 }
 
-export function ClientFolderPanel({ root, projectId, workspaceId, client, generate, onOpen, onRefresh }: {
+export function ClientFolderPanel({ root, projectId, workspaceId, client, generate, onOpen, onRefresh, compact = false }: {
   root: string; projectId: string; workspaceId: string; client: LegalworkServerClient; generate?: DocumentGenerationCallback;
+  /** Bežný režim: priečinok je jeden riadok pod prehľadom klienta; rozbalí sa sám, keď treba niečo skontrolovať. */
+  compact?: boolean;
   listing?: LegalworkWorkspaceDirectoryList; onOpen: (entry: LegalworkWorkspaceDirectoryEntry) => void; onRefresh: () => Promise<void>;
 }) {
   const locale = useLocale(), label = intakeCopy[locale];
@@ -83,9 +85,20 @@ export function ClientFolderPanel({ root, projectId, workspaceId, client, genera
   const sources = (term ? matches.data ?? [] : data?.sources ?? []).filter(f => !f.helper);
   const highlights = data?.sources.filter(f => f.excerpt && !f.helper).slice(0,3) ?? [];
   const scanning = !query.error && (!data || data.state === "scanning");
+  const [expanded, setExpanded] = useState(false);
+  // Návrhy prípadov, nezaevidované prípady, chyba a čítanie priečinka sú dôvod ukázať panel celý aj bez kliknutia.
+  const attention = scanning || Boolean(error || query.error) || data?.state === "failed" || Boolean(data?.suggestions.length) || (data ? data.cases.length > data.registered : false);
+  if (compact && data && !attention && !expanded) {
+    const line = t("lawoss.lite.folder_line", locale, { files: data.files, indexed: data.indexed, partial: data.partial, skipped: data.skipped });
+    return <section aria-label={t("lawoss.lite.folder_sources", locale)} className="lw-klient-folder-line" data-lawoss-client-folder="compact">
+      <FolderSearch aria-hidden size={15} /><span title={root}>{line}</span>
+      <Button variant="ghost" size="sm" onClick={() => setExpanded(true)}>{t("lawoss.lite.folder_show", locale)}</Button>
+    </section>;
+  }
   return <section aria-label={t("lawoss.lite.folder_sources", locale)} className="space-y-4 rounded-xl border border-border/60 bg-card p-4">
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="flex items-center gap-2 text-sm font-semibold"><FolderSearch aria-hidden size={17} />{t("lawoss.lite.folder_sources", locale)}</h2>
+      {compact && expanded && !attention ? <Button variant="ghost" size="sm" onClick={() => setExpanded(false)}>{t("lawoss.lite.folder_hide", locale)}</Button> : null}
       <Button variant="ghost" size="sm" disabled={busy || data?.state === "scanning"} onClick={() => void refresh()}><RefreshCw aria-hidden className={scanning ? "motion-safe:animate-spin" : ""}/>{t("lawoss.lite.folder_refresh", locale)}</Button>
     </header>
     <p className="break-all text-xs text-muted-foreground" title={root}>{root}</p>
@@ -94,7 +107,7 @@ export function ClientFolderPanel({ root, projectId, workspaceId, client, genera
       <div key={name} className="rounded-lg bg-muted/40 px-3 py-2"><div className="text-lg font-semibold tabular-nums">{count}</div><span className="text-xs text-muted-foreground">{name}</span></div>)}</div>}
     {(error || query.error || data?.state === "failed") && <p role="alert" className="text-sm text-destructive">{label.error} · {error || query.error?.message || data?.issues.at(-1)}</p>}
     {data?.state === "ready" && <>
-      <p className="text-sm">{data.cases.length ? label.cases + " · " + data.cases.length + " / " + label.saved + " · " + data.registered : label.empty}</p>
+      {data.cases.length || !data.suggestions.length ? <p className="text-sm">{data.cases.length ? label.cases + " · " + data.cases.length + " / " + label.saved + " · " + data.registered : label.empty}</p> : null}
       {data.cases.length > data.registered && <Button size="sm" disabled={busy} onClick={async () => { setBusy(true); try { await save([]); } catch(e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } }}>{label.save} ({data.cases.length})</Button>}
       {!!data.suggestions.length && <div className="space-y-2"><h3 className="text-sm font-medium">{label.issues}</h3>{data.suggestions.map(c => <div key={c.source} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 text-sm"><div className="min-w-0"><p>{c.title}</p><small className="break-all">{c.source}</small></div><Button size="sm" variant="outline" disabled={busy} onClick={async () => { setBusy(true); try { await save([c]); } catch(e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } }}>{label.saveOne}</Button></div>)}</div>}
       {highlights.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{highlights.map(f => <button key={f.path} className="min-w-0 rounded-lg border border-border/60 p-3 text-left hover:bg-muted/40" onClick={() => onOpen({path:f.path,name:f.path.split("/").at(-1)!,kind:"file"})}><span className="block truncate text-sm font-semibold">{f.path.split("/").at(-1)}</span><span className="mt-1 line-clamp-3 block text-xs leading-relaxed text-muted-foreground">{f.excerpt}</span></button>)}</div>}

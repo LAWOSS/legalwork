@@ -68,6 +68,8 @@ export type OkfReadResult = Overview & {
 };
 export type OkfClient = {
   path: string; title?: string;
+  /** Karta klienta (`client.md`): cesta a jednoduché polia hlavičky pre detaily klienta v Prehľade. */
+  card?: { path: string; fields: Readonly<Record<string, string>> };
   /** Klientsky `VSTUPY.md` (aj bez prípadov, review #246); nečitateľný súbor = problém s jeho cestou. */
   intake?: { path: string; content: string };
   /** Položky v priečinku klienta na nezaradené (N-A5-3). */
@@ -268,18 +270,24 @@ export async function readWorkspaceMemory(
   type Bundle = { records: MatterInput["records"]; files: Record<string, string> };
   const bundles = new Map<string, Promise<Bundle>>();
   // Názov klienta z jeho karty; jedna karta sa číta raz, aj keď má klient veľa vecí.
-  const clientTitles = new Map<string, Promise<string | undefined>>();
-  const clientTitle = (clientPath: string): Promise<string | undefined> => {
-    const cached = clientTitles.get(clientPath);
+  type ClientCard = NonNullable<OkfClient["card"]>;
+  const clientCards = new Map<string, Promise<ClientCard | undefined>>();
+  const clientCard = (clientPath: string): Promise<ClientCard | undefined> => {
+    const cached = clientCards.get(clientPath);
     if (cached) return cached;
     const pending = (async () => {
       const card = (await list(clientPath)).find((e) => e.kind === "file" && CLIENT_CARDS.includes(e.name));
       if (!card) return undefined;
-      const title = parseFrontmatter((await readFile(childPath(clientPath, card.name))).content)?.title;
-      return typeof title === "string" && title.trim() ? title.trim() : undefined;
+      const path = childPath(clientPath, card.name);
+      const fields = parseFrontmatter((await readFile(path)).content);
+      return fields ? { path, fields } : undefined;
     })().catch((e: unknown) => { problems.push({ path: clientPath, message: message(e), ...diagnosticFields(e), scope: "client" }); return undefined; });
-    clientTitles.set(clientPath, pending);
+    clientCards.set(clientPath, pending);
     return pending;
+  };
+  const clientTitle = async (clientPath: string): Promise<string | undefined> => {
+    const title = (await clientCard(clientPath))?.fields.title;
+    return typeof title === "string" && title.trim() ? title.trim() : undefined;
   };
   // Klientsky `VSTUPY.md`: jeden súbor sa číta raz (pre klienta aj pre každý jeho prípad) a hlási jeden problém.
   const clientIntakes = new Map<string, Promise<OkfClient["intake"]>>();
@@ -512,8 +520,8 @@ export async function readWorkspaceMemory(
   // (inak by zdieľanie štruktúry v react-query hlásilo zmenu a pohľad by sa zbytočne prekreslil).
   // Klient bez vecí je stále klient: Klienti a veci ho ukážu (D1 2026-10-04). Poradie podľa cesty kvôli zdieľaniu štruktúry.
   const clients = (await mapLimit([...clientPaths].sort(), CONCURRENCY, async (clientPath): Promise<OkfClient> => {
-    const [title, intake, inboxFiles] = await Promise.all([clientTitle(clientPath), clientIntake(clientPath), list(clientPath).then((entries) => inboxItems(clientPath, entries))]);
-    return { path: clientPath, ...(title ? { title } : {}), ...(intake ? { intake } : {}), ...(inboxFiles.length ? { inboxFiles } : {}) };
+    const [title, card, intake, inboxFiles] = await Promise.all([clientTitle(clientPath), clientCard(clientPath), clientIntake(clientPath), list(clientPath).then((entries) => inboxItems(clientPath, entries))]);
+    return { path: clientPath, ...(title ? { title } : {}), ...(card ? { card } : {}), ...(intake ? { intake } : {}), ...(inboxFiles.length ? { inboxFiles } : {}) };
   }));
   problems.sort((a, b) => a.path.localeCompare(b.path) || a.message.localeCompare(b.message));
   options.signal?.throwIfAborted();
@@ -739,7 +747,7 @@ export async function readScopeMemory(client: OkfScopeClient, scope: OkfScope, t
   let inputs = selected.flatMap((part,i) => part.inputs.map(input => withOffice(prefixInput(input,scope.members[i].prefix),office,problems)));
   if (inputs.length > MAX_MATTERS) { inputs = inputs.slice(0,MAX_MATTERS); truncated = true; }
   if (!inputs.length && office?.records.length) problems.push({ path: office.directory, message: "Pamäť kancelárie obsahuje záznamy bez vecí; tento pohľad ich zatiaľ nevie zobraziť.", code: "okf.office_orphans", scope: "office" });
-  const clients = selected.flatMap((part,i) => part.clients.map(c => ({ ...c, path: joinPath(scope.members[i].prefix,c.path), ...(c.intake ? { intake: { ...c.intake, path: joinPath(scope.members[i].prefix,c.intake.path) } } : {}),
+  const clients = selected.flatMap((part,i) => part.clients.map(c => ({ ...c, path: joinPath(scope.members[i].prefix,c.path), ...(c.card ? { card: { ...c.card, path: joinPath(scope.members[i].prefix,c.card.path) } } : {}), ...(c.intake ? { intake: { ...c.intake, path: joinPath(scope.members[i].prefix,c.intake.path) } } : {}),
     ...(c.inboxFiles ? { inboxFiles: c.inboxFiles.map(p => joinPath(scope.members[i].prefix,p)) } : {}) }))).sort((a,b) => a.path.localeCompare(b.path));
   const usable = sources.some(s => s.state === "fresh" || s.state === "stale") || inputs.length > 0 || clients.length > 0;
   const status = !problems.length && !truncated && sources.every(s => s.state === "fresh") ? "complete" : usable ? "partial" : "failed";

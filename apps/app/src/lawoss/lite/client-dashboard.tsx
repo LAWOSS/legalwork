@@ -7,7 +7,7 @@
  */
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Check, ChevronRight, Clock, Inbox, Info, MessageSquare, ShieldCheck } from "lucide-react";
+import { ArrowRight, Check, ChevronRight, Clock, Inbox, Info, MessageSquare, ShieldCheck, Sparkles, Square } from "lucide-react";
 import { t, type Language } from "@/i18n";
 import { workspaceSessionRoute } from "@/react-app/shell/workspace-routes";
 import type { MatterOverview, UpcomingDeadline } from "../../../../../lawoss/okf/read";
@@ -18,6 +18,7 @@ import { caseDates, invalidCaseDates, waitingCounts, type TodayModel } from "./t
 import { CandidatesPanel, ModeSwitch, MonthCalendar, type ViewMode } from "./agenda-views";
 import type { AgendaEvent } from "./agenda-model";
 import { clientDeadlinesLink, LITE_INPUTS_PATH, liteDeadlineLink, liteMatterLink } from "./links";
+import { SECTION_TITLE } from "./matter-views";
 import { focusLinkedFolders, useLinkedFoldersFocus } from "./linked-folders-view";
 import { ChatBar, DayBox, DeadlineStrip, liteText, Skeleton } from "./pages/today-page";
 import "./pages/client-dashboard.css";
@@ -28,7 +29,7 @@ const STRIP_DAYS = 14;
 
 type Text = (key: string, params?: Record<string, string | number>) => string;
 
-export function ClientDashboardView({ workspaceId, locale, todayIso, matters, deadlines, partial = false, deadlineEvidence, readFailed = false, kinds = {}, statuses = {}, inputs, inputsFailed = false, events, today: todayModel, foreignFolders = [], pending = false, chats, folders, chat = true }: {
+export function ClientDashboardView({ workspaceId, locale, todayIso, matters, deadlines, partial = false, deadlineEvidence, readFailed = false, kinds = {}, statuses = {}, inputs, inputsFailed = false, events, today: todayModel, foreignFolders = [], pending = false, chats, folders, chat = true, identity }: {
   workspaceId: string; locale: Language; todayIso: string; matters: readonly MatterOverview[]; deadlines: readonly UpcomingDeadline[];
   partial?: boolean; deadlineEvidence?: { recorded: number; unrecorded: number }; readFailed?: boolean;
   kinds?: Readonly<Record<string, string>>; statuses?: Readonly<Record<string, CardStatus>>;
@@ -41,6 +42,8 @@ export function ClientDashboardView({ workspaceId, locale, todayIso, matters, de
   folders?: ReactNode;
   /** Pole chatu dole (nie pri koreni praxe, kde by chat nemal klienta). */
   chat?: boolean;
+  /** Detaily klienta z jeho karty (`client-identity-view.tsx`), nad dlaždicami. */
+  identity?: ReactNode;
 }) {
   const text = liteText(locale);
   const [mode, setMode] = useState<ViewMode>("overview");
@@ -56,6 +59,7 @@ export function ClientDashboardView({ workspaceId, locale, todayIso, matters, de
       <h2 className="lw-klient-title">{text("client_overview_title")}</h2>
       {events ? <ModeSwitch mode={mode} onChange={setMode} locale={locale} /> : null}
     </div>
+    {identity}
     {partial ? <Quiet data={{ "data-lawoss-client-overview-partial": "" }} role="alert">{t("lawoss.practice.incomplete", locale)}</Quiet> : null}
     {foreignFolders.length ? <Quiet data={{ "data-lawoss-client-overview-foreign": "" }} role="note">{text("foreign_client_folders", { names: foreignFolders.join(", ") })}</Quiet> : null}
 
@@ -74,6 +78,8 @@ export function ClientDashboardView({ workspaceId, locale, todayIso, matters, de
           inputs={inputs} inputsFailed={inputsFailed} evidence={matters.reduce((sum, m) => sum + m.counts.evidence, 0)} tasks={openTaskTotal(matters)} />
         <DeadlineList workspaceId={workspaceId} deadlines={deadlines} todayIso={todayIso} locale={locale} text={text} evidence={deadlineEvidence} readFailed={readFailed} />
       </div>
+
+      <OpenTasks matters={matters} locale={locale} text={text} />
 
       {chats?.length ? <ContinueChats workspaceId={workspaceId} chats={chats} locale={locale} text={text} /> : null}
     </>}
@@ -204,6 +210,8 @@ function PillView({ pill, locale, text }: { pill: CardPill; locale: Language; te
 function CaseCardView({ card, kind, todayIso, locale, text }: { card: CaseCard; kind?: string; todayIso: string; locale: Language; text: Text }) {
   const { matter, status } = card;
   const meta = [matter.matterRef, matter.court].filter(Boolean).join(" · ");
+  // Prípad bez jediného záznamu v pamäti ešte nikto nespracoval: karta to povie a vedie na stránku prípadu s výzvou.
+  const unprocessed = matter.counts.records === 0;
   return <Link to={liteMatterLink(matter.path)} className="lw-dnes-card lw-klient-card" title={matter.title}>
     <span className="lw-dnes-card-top">
       {kind ? <span className="lw-dnes-pill lw-klient-kind" data-lawoss-matter-kind="" title={kind}>{kind}</span> : <span />}
@@ -211,6 +219,11 @@ function CaseCardView({ card, kind, todayIso, locale, text }: { card: CaseCard; 
     </span>
     {/* Najviac dva riadky názvu („…“), celý názov je v `title` karty. */}
     <b className="lw-dnes-card-title lw-klient-card-title">{matter.title}</b>
+    {status.against ? <span className="lw-klient-against" data-lawoss-card-against="" title={status.against}>{text(status.dispute ? "pripad_against" : "card_other_party", { name: status.against })}</span> : null}
+    {status.facts?.map((fact) => <span key={fact.section} className="lw-klient-fact" data-lawoss-card-fact={fact.section} title={fact.value}>
+      <span className="lw-klient-fact-label">{t(SECTION_TITLE[fact.section], locale)}</span>{fact.value}
+    </span>)}
+    {unprocessed ? <span className="lw-klient-setup" data-lawoss-card-unprocessed=""><Sparkles aria-hidden size={13} />{text("card_unprocessed")}</span> : null}
     {status.phase ? <span className="lw-klient-phase" title={text("card_phase")}>
       <span className="sr-only">{text("card_phase")}: </span>{status.phase}
       {status.stale ? <span className="lw-case-stale">{text("card_phase_stale")}</span> : null}
@@ -294,6 +307,27 @@ function DeadlineList({ workspaceId, deadlines, todayIso, locale, text, evidence
     {!readFailed && evidence && evidence.recorded > 0 && evidence.unrecorded > 0
       ? <p className="lw-dnes-quiet" data-lawoss-deadlines="partial"><Info aria-hidden size={13} />{text("deadlines_partial_note", { count: evidence.unrecorded })}</p> : null}
     <Link to={clientDeadlinesLink(workspaceId)} className="lw-dnes-more" data-lawoss-more="deadlines">{more > 0 ? `${text("more_items", { count: more })} · ` : ""}{text("client_deadlines_all")}</Link>
+  </section>;
+}
+
+/** Úlohy v jednom zozname naprieč prípadmi, aj tie bez termínu (skúška 30. 11. 2026: tri úlohy v pamäti, na stránke žiadna). */
+const TASKS_SHOWN = 6;
+function OpenTasks({ matters, locale, text }: { matters: readonly MatterOverview[]; locale: Language; text: Text }) {
+  const tasks = matters.flatMap((matter) => matter.openTasks.map((task) => ({ task, matter })))
+    .sort((a, b) => (a.task.due ?? "9999").localeCompare(b.task.due ?? "9999") || a.task.title.localeCompare(b.task.title, locale));
+  if (!tasks.length) return null;
+  return <section className="lw-dnes-panel lw-klient-open-tasks" aria-labelledby="lw-klient-open-tasks" data-lawoss-open-tasks={tasks.length}>
+    <h2 id="lw-klient-open-tasks" className="lw-dnes-h2">{text("open_tasks_title")}<span className="lw-klient-count">{tasks.length}</span></h2>
+    <ul className="lw-dnes-list">
+      {tasks.slice(0, TASKS_SHOWN).map(({ task, matter }) => <li key={`${matter.path}:${task.id}`}>
+        <Link className="lw-dnes-item" to={liteMatterLink(matter.path)} data-lawoss-open-task={task.id}>
+          <span className="lw-dnes-mini-icon" aria-hidden><Square size={15} /></span>
+          <span className="lw-dnes-item-text"><b title={task.title}>{task.title}</b><span>{matter.title}</span></span>
+          <small className="lw-klient-when">{task.invalid ? `? ${task.due?.trim() ?? ""}`.trim() : task.due ? formatDay(task.due.slice(0, 10), locale) : text("card_no_date")}</small>
+        </Link>
+      </li>)}
+    </ul>
+    {tasks.length > TASKS_SHOWN ? <p className="lw-dnes-quiet">{text("more_items", { count: tasks.length - TASKS_SHOWN })}</p> : null}
   </section>;
 }
 

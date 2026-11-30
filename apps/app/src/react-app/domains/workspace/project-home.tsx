@@ -176,9 +176,11 @@ export function ProjectHome(props: {
         {props.isRemoteWorkspace ? null : <ProjectSyncNotice client={client} workspaceId={workspaceId} onOpenFile={props.onOpenFile} />}
 
         <ProjectRemoteFolders client={client} workspaceId={workspaceId} />
+        {/* 🟡 LAWOSS (skúška 30. 11. 2026): polia projektu upstreamu opisujú prípad. Keď prehľad ukáže údaje z karty klienta,
+            skryje ich `client-dashboard.css` cez značku nižšie; priečinok bez karty klienta ich má ďalej. */}
         <ContextMenu>
         <ContextMenuTrigger render={<div />}>
-        <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen} className="border-t border-border/60 bg-background/60 px-5 py-1.5 @min-[720px]/project-page:px-6">
+        <Collapsible data-lawoss-project-metadata="" open={detailsOpen} onOpenChange={setDetailsOpen} className="border-t border-border/60 bg-background/60 px-5 py-1.5 @min-[720px]/project-page:px-6">
           <div className="flex items-center gap-2">
             <CollapsibleTrigger render={<Button variant="ghost" className="min-w-0 flex-1 justify-start gap-2 px-0 text-sm font-normal hover:bg-transparent aria-expanded:bg-transparent" />}>
               <ChevronRight className={cn("size-3.5 transition-transform", detailsOpen && "rotate-90")} />
@@ -222,7 +224,8 @@ export function ProjectHome(props: {
         </Surface> : null}
 
         <ClientSettingsWarning client={client} workspaceId={workspaceId} />{/* 🟡 LAWOSS #554 */}
-        {props.localFolder && <ClientFolderPanel key={workspaceId} client={client} workspaceId={workspaceId} generate={props.intakeGeneration} root={props.localFolder} projectId={props.projectId}
+        {/* 🟡 LAWOSS (skúška 30. 11. 2026): v bežnom režime je priečinok jeden riadok; rozbalí sa, keď treba niečo skontrolovať. */}
+        {props.localFolder && <ClientFolderPanel compact={noteTaskHidden} key={workspaceId} client={client} workspaceId={workspaceId} generate={props.intakeGeneration} root={props.localFolder} projectId={props.projectId}
           listing={rootFiles.isError ? undefined : rootFiles.data} onOpen={props.onOpenFile} onRefresh={async () => {
             await Promise.all([
               rootFiles.refetch({ throwOnError: true }),

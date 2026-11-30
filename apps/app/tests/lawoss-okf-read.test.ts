@@ -486,7 +486,7 @@ test("klient s kartou ostáva klientom aj bez vecí; s vecami sa nezdvojí (D1 2
     "Klienti/Novák/client.md": "---\ntitle: Novák Jan\n---\n",
     "Klienti/Novák/Spisy/A/matter.md": "---\ntitle: Vec A\n---\n",
   }), "ws", TODAY);
-  expect(out.clients).toEqual([
+  expect(out.clients.map(({ card: _card, ...client }) => client)).toEqual([
     { path: "Klienti/Novák", title: "Novák Jan" },
     { path: "Klienti/Prázdny", title: "Prázdny klient s. r. o." },
   ]);
@@ -497,7 +497,7 @@ test("klient s kartou ostáva klientom aj bez vecí; s vecami sa nezdvojí (D1 2
 
 test("klient v koreni priečinka bez vecí: jedna skupina s názvom z karty", async () => {
   const out = await readWorkspaceMemory(fakeClient({ "client.md": "---\ntitle: Koreňový klient\n---\n", "00_Inbox/.keep": "" }), "ws", TODAY);
-  expect(out.clients).toEqual([{ path: "", title: "Koreňový klient" }]);
+  expect(out.clients.map(({ card: _card, ...client }) => client)).toEqual([{ path: "", title: "Koreňový klient" }]);
   expect(groupByClient(out.matters, out.inputs, out.clients)).toEqual([{ key: "client:", client: "Koreňový klient", matters: [] }]);
 });
 
@@ -614,7 +614,7 @@ test("N-A4-4: vnorený klient s vlastnou kartou nie je prípadom vonkajšieho kl
   }), "ws", TODAY);
   // #431: „M001 Spor o dielo“ má kód, ostáva prípadom aj vedľa Spisy/; „C099 …“ s kódom iného klienta nie.
   expect(out.matters.map((m) => m.path).sort()).toEqual(["M001 Spor o dielo", "Spisy/M002 Nájom"]);
-  expect(out.clients).toEqual([{ path: "", title: "SYN Hron, a. s." }]);
+  expect(out.clients.map(({ card: _card, ...client }) => client)).toEqual([{ path: "", title: "SYN Hron, a. s." }]);
   expect(groupByClient(out.matters, out.inputs, out.clients).map((g) => [g.client, g.matters.length])).toEqual([["SYN Hron, a. s.", 2]]);
   // Vnorený klient otvorený priamo ostáva klientom so svojimi prípadmi.
   const own = await readWorkspaceMemory(fakeClient({

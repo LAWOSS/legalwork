@@ -266,7 +266,7 @@ export function MatterChats({ conversations, complete, disabled, onContinue, loc
  * bez modelu. Nič sa neodosiela: otvorí sa nový chat prípadu s pripravenou správou.
  */
 export function MatterDock({ text, locale, busy, sourceReady, modelGap, onAction, onAddDocument, onAsk, hint }: { text: Text; locale: Language;
-  busy: DashboardActionId | "ask" | null; sourceReady: boolean; modelGap: MatterModelGap | null;
+  busy: DashboardActionId | "ask" | "setup" | null; sourceReady: boolean; modelGap: MatterModelGap | null;
   onAction: (id: DashboardActionId) => void;
   /** Výber súborov („Pridať dokument“); bez neho ide „Pridať dokument“ ako pokyn asistentovi. */
   onAddDocument?: () => void;

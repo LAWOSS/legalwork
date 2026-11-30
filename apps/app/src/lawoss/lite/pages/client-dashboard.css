@@ -197,3 +197,45 @@
 @media (prefers-reduced-motion: reduce) {
   .lw-klient-chevron { transition: none; }
 }
+
+/* Detaily klienta z karty (skúška 30. 11. 2026): sklenený pás nad dlaždicami, jedna zlatá akcia. */
+.lw-klient-id { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border: 1px solid var(--td-line, rgba(255,255,255,.08)); border-radius: var(--lw-radius-panel);
+  background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.02)); position: relative; }
+.lw-klient-id::before { content: ""; position: absolute; left: 18px; right: 18px; top: -1px; height: 1px; background: var(--lw-panel-hairline); }
+.lw-klient-id-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.lw-klient-id-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.lw-klient-id-chips .lw-dnes-pill { display: inline-flex; align-items: center; gap: 5px; }
+.lw-klient-id-actions, .lw-klient-id-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lw-klient-id-actions .lw-dnes-secondary { display: inline-flex; align-items: center; gap: 6px; }
+.lw-klient-id-verify, .lw-matter-setup-go { height: 34px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--lw-metal); color: var(--lw-on-gold); font: inherit; font-size: 13px; font-weight: 600;
+  box-shadow: var(--lw-gold-glow); cursor: pointer; transition: box-shadow .2s var(--lw-ease-expo), transform .2s var(--lw-ease-expo); }
+.lw-klient-id-verify:hover, .lw-matter-setup-go:hover { box-shadow: var(--lw-gold-glow-hover); transform: translateY(-1px); }
+.lw-klient-id-verify:disabled, .lw-matter-setup-go:disabled { opacity: .55; cursor: default; transform: none; }
+.lw-klient-id-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 0; border-top: 1px solid var(--td-line, rgba(255,255,255,.08)); }
+.lw-klient-id-grid > div { padding: 12px 16px 2px 0; min-width: 0; }
+.lw-klient-id-grid > div + div { padding-left: 16px; border-left: 1px solid var(--td-line, rgba(255,255,255,.08)); }
+.lw-klient-id-grid dt { font-size: 12px; color: var(--lw-text-tertiary); margin-bottom: 3px; }
+.lw-klient-id-grid dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.lw-klient-id-grid input { width: 100%; height: 32px; padding: 0 10px; border-radius: var(--lw-radius-sm); border: 1px solid var(--td-line, rgba(255,255,255,.14)); background: rgba(0,0,0,.25); color: inherit; font: inherit; font-size: 13.5px; }
+.lw-klient-id-grid input[aria-invalid] { border-color: var(--lw-hot); }
+.lw-klient-id-empty, .lw-klient-id-note { color: var(--lw-text-tertiary); font-size: 13px; }
+@container lw-klient (width < 620px) { .lw-klient-id-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lw-klient-id-grid > div:nth-child(odd) { padding-left: 0; border-left: 0; } }
+
+/* Karta prípadu: protistrana a riadky podľa druhu veci; nespracovaný prípad má vlastný tichý riadok. */
+.lw-klient-against { font-size: 12.5px; color: var(--lw-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lw-klient-fact { font-size: 12.5px; color: var(--lw-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lw-klient-fact-label { color: var(--lw-text-tertiary); margin-right: 6px; }
+.lw-klient-setup { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--lw-gold-hi); }
+.lw-klient-open-tasks .lw-klient-count { margin-left: 8px; }
+
+/* Priečinok klienta ako jeden riadok pod prehľadom. */
+.lw-klient-folder-line { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border: 1px solid var(--td-line, rgba(255,255,255,.08)); border-radius: var(--lw-radius-panel); font-size: 13px; color: var(--lw-text-secondary); }
+.lw-klient-folder-line > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Prázdny spis na stránke prípadu: výzva so zlatou akciou. */
+.lw-matter-setup { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 18px; border-radius: var(--lw-radius-panel);
+  border: 1px solid var(--lw-gold-glaze-border); background: var(--lw-gold-glaze); }
+.lw-matter-setup p { margin: 2px 0 0; font-size: 13px; color: var(--lw-text-secondary); }
+
+/* Polia projektu upstreamu (opisujú prípad) ustúpia, len keď prehľad naozaj ukazuje údaje z karty klienta. */
+.lw-project-page-content:has([data-lawoss-client-identity]) [data-lawoss-project-metadata] { display: none; }
