@@ -55,6 +55,9 @@ if nc -G 2 -z "$gateway" "$1"; then echo 'Guest reached host canary' >&2; exit 1
 umask 077
 mkdir "$HOME/lawoss-runner"
 cd "$HOME/lawoss-runner"
+# A fresh Swift SDK module cache exceeds the native dictation test's 30-second compile budget.
+printf 'import AppKit\nimport ApplicationServices\n' | /usr/bin/swiftc - -o sdk-warmup
+rm sdk-warmup
 version=2.338.2
 curl -fLsS --retry 3 --max-time 300 -o runner.tgz "https://github.com/actions/runner/releases/download/v$version/actions-runner-osx-arm64-$version.tar.gz"
 echo '25a065af409ffa317ab4d5a3b614dd15fc9c40f2172bc1b35a1b1258e919a388  runner.tgz' | shasum -a 256 -c -
