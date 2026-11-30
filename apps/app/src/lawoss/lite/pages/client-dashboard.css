@@ -123,12 +123,12 @@
    vpravo otvorené úlohy, 14 dní a lehoty. Pod 800 px pod sebou v tom istom poradí. Nie `lw-dnes-cols`: jej
    nepomenovaný @container z today.css by sa chytil kontajnera `lw-klient`. */
 .lw-klient-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
-@container lw-klient (width >= 800px) { .lw-klient .lw-klient-layout { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); } }
+@container lw-klient (width >= 720px) { .lw-klient .lw-klient-layout { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); } }
 .lw-klient-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 /* Bočný stĺpec ostáva pri posúvaní kariet na mieste, len keď je okno dosť vysoké: inak by spodok (lehoty) nebolo
    vidieť až do konca stránky. Bez `overflow` (sticky aj bublinka dní by sa orezali). */
 @media (min-height: 900px) {
-  @container lw-klient (width >= 800px) { .lw-klient .lw-klient-side { position: sticky; top: 16px; } }
+  @container lw-klient (width >= 720px) { .lw-klient .lw-klient-side { position: sticky; top: 16px; } }
 }
 .lw-klient-col > .lw-dnes-panel { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; }
 /* Tri malé čísla vedľa seba: ikona a číslo v riadku, popis pod nimi. */

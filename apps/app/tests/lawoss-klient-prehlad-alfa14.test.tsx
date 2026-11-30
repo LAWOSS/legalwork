@@ -269,7 +269,7 @@ describe("pole chatu a stránka", () => {
     expect(css).toContain("@container lw-klient (width < 620px) { .lw-klient .lw-klient-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }");
     expect(css).toContain("@container lw-klient (width < 380px) { .lw-klient .lw-klient-tiles { grid-template-columns: minmax(0, 1fr); } }");
     expect(css).toContain(".lw-klient-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }");
-    expect(css).toContain("@container lw-klient (width >= 800px) { .lw-klient .lw-klient-layout { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); } }");
+    expect(css).toContain("@container lw-klient (width >= 720px) { .lw-klient .lw-klient-layout { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); } }");
     expect(css).not.toMatch(/@media[^{]*width/);
     // Vynorenie kariet s výplňou `backwards` (nie `both`), inak by nefungoval zdvih pri hoveri; bez pohybu nič.
     expect(css).toContain(".lw-klient-grid > .lw-klient-card { animation: lw-okf-rise 560ms var(--td-ease) backwards;");
