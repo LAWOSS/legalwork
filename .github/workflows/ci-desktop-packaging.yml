@@ -28,6 +28,10 @@ permissions:
   contents: read
 
 jobs:
+  pr-verification:
+    if: ${{ !github.event.deleted && github.event_name == 'pull_request' }}
+    uses: ./.github/workflows/ci-pr-verification.yml
+
   # GitHub can report an empty file diff when creating an acceptance branch on an existing SHA.
   # Apply the docs-only optimization solely to an ordinary push to dev, outside the event filter.
   plan:
@@ -59,9 +63,10 @@ jobs:
   # 🟡 LAWOSS: pri samostatnom behu (PR, push) si balenie runtime izolovaného prostredia
   # postaví samo, len pre platformy z matice a bez sandbox testov (tie bežia v ci-tests).
   sandbox-runtime:
-    needs: plan
+    needs: [pr-verification, plan]
     if: >-
       ${{ !github.event.deleted && !cancelled() && !inputs.runtime_provided &&
+          (github.event_name != 'pull_request' || (needs.pr-verification.result == 'success' && needs.pr-verification.outputs.source == 'primary')) &&
           (needs.plan.result == 'skipped' || (needs.plan.result == 'success' && needs.plan.outputs.build == 'true')) }}
     uses: ./.github/workflows/sandbox-runtime.yml
     with:
@@ -70,9 +75,10 @@ jobs:
   # 🟡 LAWOSS (ADR 0016, MČ 8. 11. 2026): pri samostatnom behu si engine 2.1.4-legalwork.lawoss-project-stop.1
   # zostaví zo zdrojov vývojovou cestou (ad-hoc podpis); volajúci workflow môže dodať vlastný digest.
   opencode-engine:
-    needs: plan
+    needs: [pr-verification, plan]
     if: >-
       ${{ !github.event.deleted && !cancelled() && inputs.derivative-manifest-sha256 == '' &&
+          (github.event_name != 'pull_request' || (needs.pr-verification.result == 'success' && needs.pr-verification.outputs.source == 'primary')) &&
           (needs.plan.result == 'skipped' || (needs.plan.result == 'success' && needs.plan.outputs.build == 'true')) }}
     permissions:
       contents: read
