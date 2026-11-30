@@ -1295,6 +1295,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
 
     await expectedOpencodeVersion(resolved.path, opencodeCandidateBuild);
     // 🟡 LAWOSS: bounded probes; a hung engine binary must not block startup.
+    // Keep spawnSync with explicit 2000ms timeout + maxBuffer to match runtime.test.mjs contract.
     const versionResult = spawnSync(resolved.path, ["--version"], {
       encoding: "utf8", timeout: 2000, maxBuffer: 1024 * 1024, windowsHide: true,
     });

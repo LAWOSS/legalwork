@@ -23,6 +23,9 @@ const GH_API = (process.env.LEGALWORK_GITHUB_API_BASE?.trim() || "https://api.gi
 const GH_RAW = (process.env.LEGALWORK_GITHUB_RAW_BASE?.trim() || "https://raw.githubusercontent.com").replace(/\/+$/, "");
 
 const SKILL_MD_SUFFIX = "/SKILL.md";
+const MAX_SKILL_FILES = 200;
+const MAX_SKILL_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_SKILL_TOTAL_BYTES = 32 * 1024 * 1024;
 
 export type GithubSkillItem = { dir: string; name: string; description: string };
 export type ResolvedGithubSkillFile = { path: string; contentBase64: string; executable: boolean };
@@ -95,8 +98,40 @@ async function ghText(url: string, signal?: AbortSignal): Promise<string> {
   return ghRequest(url, { Accept: "text/plain", "User-Agent": "legalwork-server" }, signal, (res) => res.text());
 }
 
-async function ghBuffer(url: string, signal?: AbortSignal): Promise<Buffer> {
-  return ghRequest(url, { "User-Agent": "legalwork-server" }, signal, async (res) => Buffer.from(await res.arrayBuffer()));
+async function ghBuffer(url: string, signal?: AbortSignal, maxBytes = MAX_SKILL_FILE_BYTES): Promise<Buffer> {
+  return ghRequest(url, { "User-Agent": "legalwork-server" }, signal, async (res) => {
+    const contentLength = Number(res.headers.get("content-length") ?? "");
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      await res.body?.cancel?.().catch(() => undefined);
+      throw new ApiError(413, "skill_too_large", `Skill asset exceeds ${maxBytes} bytes.`);
+    }
+    if (!res.body) {
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.byteLength > maxBytes) {
+        throw new ApiError(413, "skill_too_large", `Skill asset exceeds ${maxBytes} bytes.`);
+      }
+      return buf;
+    }
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value?.byteLength) continue;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => undefined);
+          throw new ApiError(413, "skill_too_large", `Skill asset exceeds ${maxBytes} bytes.`);
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return Buffer.concat(chunks, total);
+  });
 }
 
 // The import that follows a scan needs the same file list. Reusing it spares
@@ -316,14 +351,30 @@ export async function installGithubSkills(input: {
       const finalName = deriveSkillName(skillDir || source.repo, Boolean(input.asWorkflow));
       const prefix = skillDir ? `${skillDir}/` : "";
       const blobs = tree.filter((entry) => prefix ? entry.path.startsWith(prefix) : entry.path === "SKILL.md");
+      if (blobs.length > MAX_SKILL_FILES) {
+        throw new ApiError(413, "skill_too_many_files", `Skill folder contains too many files (${blobs.length} > ${MAX_SKILL_FILES}).`);
+      }
+      let totalBytes = 0;
+      const trackBytes = (byteLength: number) => {
+        totalBytes += byteLength;
+        if (totalBytes > MAX_SKILL_TOTAL_BYTES) {
+          throw new ApiError(413, "skill_too_large", `Skill folder exceeds ${MAX_SKILL_TOTAL_BYTES} bytes.`);
+        }
+      };
       const files = await mapWithConcurrency(blobs, 6, async (blob): Promise<ResolvedGithubSkillFile> => {
         const rel = blob.path.slice(prefix.length);
         const executable = blob.mode === "100755";
         if (rel === "SKILL.md") {
           const md = await ghText(rawUrl(source, ref, blob.path), input.signal);
-          return { path: rel, contentBase64: Buffer.from(rewriteSkillFrontmatter(md, finalName), "utf8").toString("base64"), executable: false };
+          const rewritten = Buffer.from(rewriteSkillFrontmatter(md, finalName), "utf8");
+          if (rewritten.byteLength > MAX_SKILL_FILE_BYTES) {
+            throw new ApiError(413, "skill_too_large", `SKILL.md exceeds ${MAX_SKILL_FILE_BYTES} bytes.`);
+          }
+          trackBytes(rewritten.byteLength);
+          return { path: rel, contentBase64: rewritten.toString("base64"), executable: false };
         }
-        const buf = await ghBuffer(rawUrl(source, ref, blob.path), input.signal);
+        const buf = await ghBuffer(rawUrl(source, ref, blob.path), input.signal, MAX_SKILL_FILE_BYTES);
+        trackBytes(buf.byteLength);
         return { path: rel, contentBase64: buf.toString("base64"), executable };
       }, input.signal);
       skills.push({ name: finalName, files });

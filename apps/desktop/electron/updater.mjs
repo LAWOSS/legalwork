@@ -293,6 +293,12 @@ export async function checkForUpdatesWithFeedFallback(app, updater, options = {}
         result,
       };
     } catch (fallbackError) {
+      if (fallbackError?.code === "UP_TO_DATE") {
+        return {
+          channelState: { ...channelState, feedFallback: true },
+          result: null,
+        };
+      }
       // Mark that GitHub itself was just tried, so the last-ditch recovery in
       // the IPC handlers doesn't burn another timeout on an identical request.
       if (fallbackError && typeof fallbackError === "object") {
@@ -613,7 +619,14 @@ export function registerUpdaterIpc({
             currentVersion: resolveAppVersion(app),
             feedFallback: true,
           });
-        } catch {
+        } catch (recoveryError) {
+          if (recoveryError?.code === "UP_TO_DATE") {
+            return shapeCheckResult(null, {
+              channel: "stable",
+              currentVersion: resolveAppVersion(app),
+              feedFallback: true,
+            });
+          }
           // Fall through to the error result below.
         }
       }

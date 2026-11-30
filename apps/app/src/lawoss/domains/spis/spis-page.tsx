@@ -56,7 +56,7 @@ export function SpisPage() {
   const { connection, error } = useOkfConnection();
   const active = activeWorkspace(connection);
   // Prax „každý klient zvlášť“: odkaz z Prehľadu či Lehôt môže viesť k veci iného klienta (N1).
-  const { scope } = useOkfScope(connection, active);
+  const { scope, pending } = useOkfScope(connection, active);
   const query = useOkfOverview(connection, scope);
   const data = query.data;
   const now = today();
@@ -87,7 +87,7 @@ export function SpisPage() {
         <div className="lw-status err">{query.error instanceof Error ? query.error.message : String(query.error)}</div>
       ) : null}
 
-      {query.isPending && query.fetchStatus === "fetching" ? (
+      {(!error && connection === null) || pending || (query.isPending && query.fetchStatus === "fetching") ? (
         <>
           <h1 className="lw-h1">{text("matter")}</h1>
           <p className="lw-lead">{text("memoryLoading", { workspace: active?.displayNameResolved || active?.name || "" })}</p>
