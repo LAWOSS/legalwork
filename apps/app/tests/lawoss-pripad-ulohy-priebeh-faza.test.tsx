@@ -127,6 +127,16 @@ describe("kde prípad stojí: zápis do _STATUS.md", () => {
     expect(setStageLines(noHeading, values, "sk")).toBe(`---\ntype: status\n---\n\n> **Fáza:** ${values.phase}\n> **Ďalší krok:** ${values.nextStep}\n\n## Lehoty\n`);
   });
 
+  test("BOM ostane na začiatku súboru aj pri vložení na prvý riadok", () => {
+    expect(setStageLines("\uFEFFPoznámka\r\n", values, "sk")).toBe(`\uFEFF> **Fáza:** ${values.phase}\r\n> **Ďalší krok:** ${values.nextStep}\r\n\r\nPoznámka\r\n`);
+    expect(setStageLines("\uFEFF> **Ďalší krok:** x\n", values, "sk")).toBe(`\uFEFF> **Fáza:** ${values.phase}\n> **Ďalší krok:** ${values.nextStep}\n`);
+    expect(setStageLines("\uFEFF", values, "sk")).toBe(`\uFEFF> **Fáza:** ${values.phase}\n> **Ďalší krok:** ${values.nextStep}\n`);
+  });
+
+  test("nový súbor bez manual_updated má stav „aktuálnosť neznáma“ (manual_updated sa podľa zadania nemení)", () => {
+    expect(readManualStatus(newStatusFile(values, "sk"), [], NOW).state).toBe("unknown");
+  });
+
   test("neúplné markery: chyba ako pri čítaní, nič sa nezapíše", () => {
     expect(() => setStageLines("# S\n<!-- okf:render:deadlines:start -->\n> **Fáza:** x\n", values, "sk")).toThrow(RenderConflictError);
   });

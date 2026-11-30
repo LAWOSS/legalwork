@@ -63,8 +63,10 @@ type Found = { index: number; prefix: string; label: string };
  */
 export function setStageLines(content: string, values: StageValues, caseLanguage: StatusLanguage): string {
   manualStatusContent(stripBom(content)); // vyhodí RenderConflictError pri neúplných alebo duplicitných markeroch
-  const lines = content.match(/[^\n]*\n|[^\n]+$/g) ?? [];
-  const bare = (index: number) => stripBom(lines[index] ?? "").replace(/\r?\n$/, "");
+  // BOM patrí na začiatok súboru, nie k prvému riadku: pri vložení na začiatok by sa inak ocitol uprostred.
+  const bom = content.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const lines = content.slice(bom.length).match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const bare = (index: number) => (lines[index] ?? "").replace(/\r?\n$/, "");
   const eol = lines[0]?.endsWith("\r\n") ? "\r\n" : "\n";
   let body = 0;
   if (lines.length && bare(0).trimEnd() === "---") {
@@ -93,7 +95,7 @@ export function setStageLines(content: string, values: StageValues, caseLanguage
   const endingOf = (index: number) => /\r?\n$/.exec(lines[index] ?? "")?.[0] ?? "";
   for (const field of FIELDS) {
     const at = found[field];
-    if (at) lines[at.index] = (lines[at.index]!.startsWith("\uFEFF") ? "\uFEFF" : "") + lineFor(field, at.prefix, at.label, endingOf(at.index));
+    if (at) lines[at.index] = lineFor(field, at.prefix, at.label, endingOf(at.index));
   }
   const fresh = (field: Field, prefix: string) => lineFor(field, prefix, LABELS[language][field], eol);
   // Posledný riadok bez konca riadku: pred vložením pod neho ho treba ukončiť.
@@ -111,7 +113,7 @@ export function setStageLines(content: string, values: StageValues, caseLanguage
     const blankAfter = next === undefined || next.trim() === "";
     lines.splice(after + 1, 0, ...(after >= 0 ? [eol] : []), ...pair, ...(blankAfter ? [] : [eol]));
   }
-  return lines.join("");
+  return bom + lines.join("");
 }
 
 /** Nový `_STATUS.md` len s dvoma riadkami v jazyku prípadu. */
