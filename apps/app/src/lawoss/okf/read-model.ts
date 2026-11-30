@@ -265,7 +265,39 @@ export async function readWorkspaceMemory(
       }
     }
   };
+  /**
+   * Staršie buildy zaevidovali pomenovaný priečinok („M001 …“) kartou `Spisy/spis-<slug>-<hash>/matter.md`
+   * s `registration_id` a `source: "<priečinok>/<súbor>"`, priečinok ostal bez karty a prípad bol v zozname dvakrát.
+   * Ostáva zaevidovaná karta (žije pri nej pamäť); priamy podpriečinok toho istého klienta bez vlastnej karty,
+   * na ktorý jej `source` ukazuje, sa ako ďalší prípad nečíta. Karty sa čítajú len pri takom kandidátovi.
+   */
+  const dropRegisteredFolderCopies = async (): Promise<void> => {
+    const parentOf = (path: string): string => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+    const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+    const hasCard = async (path: string): Promise<boolean> => (await list(path)).some((e) => e.kind === "file" && CARD_FILES.includes(e.name));
+    const clients = new Set(clientPaths);
+    const copies = new Map<string, string>();
+    for (const path of paths) {
+      if (clients.has(parentOf(path)) && !(await hasCard(path))) copies.set(`${parentOf(path)}\0${nfc(nameOf(path))}`, path);
+    }
+    if (copies.size === 0) return;
+    const shadowed = new Set<string>();
+    for (const path of paths) {
+      const container = parentOf(path);
+      if (!container || !isMattersDirName(nameOf(container)) || !clients.has(parentOf(container))) continue;
+      const card = (await list(path)).find((e) => e.kind === "file" && CARD_FILES.includes(e.name));
+      if (!card) continue;
+      // Chybu čítania karty nahlási čítanie prípadu nižšie; tu len karta nezlúči priečinok.
+      const fields = await readFile(childPath(path, card.name)).then((file) => parseFrontmatter(file.content), () => null);
+      const source = fields?.source;
+      if (!fields?.registration_id || !source?.includes("/")) continue;
+      const copy = copies.get(`${parentOf(container)}\0${nfc(source.slice(0, source.indexOf("/")))}`);
+      if (copy) shadowed.add(copy);
+    }
+    if (shadowed.size) paths.splice(0, paths.length, ...paths.filter((path) => !shadowed.has(path)));
+  };
   await discover("");
+  await dropRegisteredFolderCopies();
 
   type Bundle = { records: MatterInput["records"]; files: Record<string, string> };
   const bundles = new Map<string, Promise<Bundle>>();
