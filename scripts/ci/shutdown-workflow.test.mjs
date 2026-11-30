@@ -7,10 +7,13 @@ test('unit-tests runs macOS Electron shutdown only on tip push, with hard retrie
   const workflow = readFileSync(new URL('../../.github/workflows/ci-tests.yml', import.meta.url), 'utf8');
   const job = workflow.split('\n  unit-tests:\n')[1]?.split('\n  legalwork-tests:\n')[0];
   assert.ok(job, 'The normal unit-tests job must exist');
-  // PRs skip macos-15 unit-tests; tip push/merge exercises Electron shutdown.
-  assert.match(
-    job,
-    /os: \$\{\{ fromJSON\(github\.event_name == 'pull_request' && '\["ubuntu-latest"\]' \|\| '\["ubuntu-latest","macos-15"\]'\) \}\}/,
+  // PRs and isolated runs for the selected SHA use Linux. A tip push also runs Electron on macOS.
+  const isolatedRun = "(github.event_name == 'workflow_dispatch' && vars.LAWOSS_LOCAL_MAC_SHA == github.sha)";
+  const matrix = job.match(/^\s+os: (.+)$/m);
+  assert.equal(
+    matrix?.[1],
+    "${{ fromJSON((github.event_name == 'pull_request' || " + isolatedRun +
+      ") && '[\"ubuntu-latest\"]' || '[\"ubuntu-latest\",\"macos-15\"]') }}",
   );
   const step = job.split(/^      - name: /m).find(block => /^Verify workflow editing and close\/restart decisions in Electron\n/.test(block));
   assert.ok(step, 'The real shutdown command must be a normal CI step');
