@@ -8,7 +8,7 @@ import { LAYER_OF } from "../../../lawoss/okf-pamat/src/schema.ts";
 import type { OkfRecord } from "../../../lawoss/okf-pamat/src/record.ts";
 import { buildOverview, type MatterInput, type MatterOverview, type UpcomingDeadline } from "../../../lawoss/okf/read";
 import { shellCs, shellDe, shellEn, shellSk } from "../src/lawoss/i18n/shell";
-import { CARDS_SHOWN, caseCards, cardPill, clientDeadlineRows, clientInitials, inputCounts, kindBreakdown, openTaskTotal, phaseMissing, recentChats, recentChatsKey, termTile } from "../src/lawoss/lite/client-cards";
+import { CARDS_SHOWN, caseCards, caseEvents, cardPill, clientDeadlineRows, clientInitials, inputCounts, kindBreakdown, openTaskTotal, phaseMissing, recentChats, recentChatsKey, termTile } from "../src/lawoss/lite/client-cards";
 import { ClientDashboardView } from "../src/lawoss/lite/client-dashboard";
 import { clientDeadlinesLink, liteMatterLink } from "../src/lawoss/lite/links";
 import { buildToday, caseDates, invalidCaseDates, waitingCounts } from "../src/lawoss/lite/today-model";
@@ -264,14 +264,31 @@ describe("pole chatu a stránka", () => {
     expect(source("lawoss/lite/pages/okf-glass.css")).toContain(".lw-client-home, .lw-klient-dock {");
   });
 
-  test("hustota: štyri dlaždice a tri karty v rade do 620 px obsahu (container, nie okno), lehoty 5 : 7", () => {
+  test("hustota: tri dlaždice, karty v jednom stĺpci a bočný stĺpec od 800 px obsahu (container, nie okno)", () => {
     const css = source("lawoss/lite/pages/client-dashboard.css");
     expect(css).toContain("@container lw-klient (width < 620px) { .lw-klient .lw-klient-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }");
     expect(css).toContain("@container lw-klient (width < 380px) { .lw-klient .lw-klient-tiles { grid-template-columns: minmax(0, 1fr); } }");
-    expect(css).toContain("@container lw-klient (width < 620px) { .lw-klient-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }");
-    expect(css).toContain("@container lw-klient (width < 400px) { .lw-klient-grid { grid-template-columns: minmax(0, 1fr); } }");
-    expect(css).toContain("@container lw-klient (width >= 620px) { .lw-klient .lw-klient-cols { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); } }");
+    expect(css).toContain(".lw-klient-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }");
+    expect(css).toContain("@container lw-klient (width >= 800px) { .lw-klient .lw-klient-layout { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); } }");
     expect(css).not.toMatch(/@media[^{]*width/);
+    // Vynorenie kariet s výplňou `backwards` (nie `both`), inak by nefungoval zdvih pri hoveri; bez pohybu nič.
+    expect(css).toContain(".lw-klient-grid > .lw-klient-card { animation: lw-okf-rise 560ms var(--td-ease) backwards;");
+    expect(css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce)"))).toContain(".lw-klient-id, .lw-klient-grid > .lw-klient-card { animation: none; }");
+  });
+
+  test("rozloženie: vľavo prípady a „Čaká na vás“, vpravo úlohy, 14 dní a lehoty", () => {
+    const out = view();
+    const main = out.slice(out.indexOf('class="lw-klient-col lw-klient-main"'), out.indexOf('class="lw-klient-col lw-klient-side"'));
+    const side = out.slice(out.indexOf('class="lw-klient-col lw-klient-side"'));
+    expect(main).toContain('aria-labelledby="lw-klient-cases"');
+    expect(main).toContain('id="lw-klient-waiting"');
+    expect(side.indexOf("data-lawoss-open-tasks")).toBeGreaterThan(-1);
+    expect(side.indexOf("data-lawoss-open-tasks")).toBeLessThan(side.indexOf('<section class="lw-today-strip"'));
+    expect(side.indexOf('<section class="lw-today-strip"')).toBeLessThan(side.indexOf('id="lw-klient-deadlines"'));
+    // Tri dlaždice: pás 14 dní už nie je štvrtou dlaždicou; „Čaká na vás“ je prvá.
+    const tiles = out.slice(out.indexOf('class="lw-dnes-tiles lw-klient-tiles"'), out.indexOf('class="lw-klient-layout"'));
+    expect(tiles).not.toContain("lw-today-strip");
+    expect(tiles.indexOf('data-lawoss-tile="waiting"')).toBeLessThan(tiles.indexOf('data-lawoss-tile="nearest"'));
   });
 
   test("upstream hlavička: štruktúra, na ktorú sa spolieha skrytie „Nový chat“, a hák `leading`", () => {
@@ -303,5 +320,73 @@ describe("pole chatu a stránka", () => {
     for (const dict of [shellCs, shellSk]) for (const key of ["client_phase_missing_few", "client_phase_missing_many"]) expect(dict).toHaveProperty([`lawoss.lite.${key}`]);
     expect(source("lawoss/lite/client-dashboard.tsx")).not.toContain("`lawoss.lite.${");
     expect(source("lawoss/lite/client-dashboard.tsx")).not.toMatch(/text\(`/);
+  });
+});
+
+describe("bohatšia karta prípadu (návrh 30. 11. 2026)", () => {
+  const ev = (date: string, text: string, kind?: string) => ({ date, text, ...(kind ? { kind } : {}) });
+
+  test("caseEvents: len platné dni, bez duplicít, udalosti s druhom prednostne, najviac 4 posledné od najstaršej", () => {
+    const records = [
+      record("M001-L1", "matter", "Úhrada", { timeline: [ev("2026-02-10", "objednávka", "contract"), ev("2026-02-26", "prevzatie", "delivery"), ev("2026-03-01", "telefonát")] }),
+      record("M001-E1", "evidence", "Faktúra", { timeline: [ev("2026-03-14", "podklady prijaté", "intake"), ev("2026-02-26", "prevzatie", "delivery"), ev("2026-04-02", "výzva odoslaná", "letter"), ev("2026-02-31", "zlý dátum", "x"), ev("2026-05-01", "  ", "x")] }),
+    ];
+    // Telefonát bez druhu ustúpi; neplatný deň, prázdny text a duplicita sa vynechajú; zvyšok od najstaršej.
+    expect(caseEvents({ path: UHRADA, records })).toEqual([ev("2026-02-10", "objednávka", "contract"), ev("2026-02-26", "prevzatie", "delivery"), ev("2026-03-14", "podklady prijaté", "intake"), ev("2026-04-02", "výzva odoslaná", "letter")]);
+    // Najviac štyri posledné.
+    const more = [...records, record("M001-T9", "task", "y", { timeline: [ev("2026-06-01", "rokovanie", "meeting")] })];
+    expect(caseEvents({ path: UHRADA, records: more }).map((e) => e.date)).toEqual(["2026-02-26", "2026-03-14", "2026-04-02", "2026-06-01"]);
+    // Bez druhu: všetky datované udalosti; nič nevymýšľa.
+    expect(caseEvents({ path: UHRADA, records: [record("M001-L1", "matter", "x", { timeline: [ev("2026-01-02", "a"), ev("2026-01-01", "b")] })] })).toEqual([ev("2026-01-01", "b"), ev("2026-01-02", "a")]);
+    expect(caseEvents({ path: UHRADA, records: [record("M001-L1", "matter", "x")] })).toEqual([]);
+    expect(caseEvents({ path: UHRADA, records: [record("M001-L1", "matter", "x", { timeline: [ev("2026-01-02", "a")] })] }, 0)).toEqual([]);
+  });
+
+  test("caseEvents: záznamy klienta a kancelárie v rozsahu prípadu sa nerátajú", () => {
+    const records = [
+      record("M001-L1", "matter", "x", { timeline: [ev("2026-01-05", "vlastná")] }),
+      record("C001-N1", "note", "klient", { timeline: [ev("2026-01-06", "klientska")] }),
+      record("OF-N1", "note", "kancelária", { timeline: [ev("2026-01-07", "kancelárska")] }),
+    ];
+    const recordFiles = { "M001-L1": `${UHRADA}/memory/M001-L1.md`, "C001-N1": "Klienti/Tatran/memory/C001-N1.md", "OF-N1": "_kancelaria/memory/OF-N1.md" };
+    expect(caseEvents({ path: UHRADA, records, recordFiles })).toEqual([ev("2026-01-05", "vlastná")]);
+    // Cesta prípadu v NFC, súbor zo servera v NFD (macOS): stále vlastný záznam.
+    const nfc = "Klienti/Tatran/Spisy/M003-úhrada";
+    expect(caseEvents({ path: nfc, records: [records[0]], recordFiles: { "M001-L1": `${nfc.normalize("NFD")}/memory/M001-L1.md` } })).toEqual([ev("2026-01-05", "vlastná")]);
+  });
+
+  test("karta: druhý riadok, fáza ako štítok, os udalostí a ďalší krok nad pätou; korporátna vec bez protistrany je úplná", () => {
+    const statuses = {
+      [UHRADA]: { phase: "Doplnenie podkladov", nextStep: "Doplniť originály", against: "SYN Partner 001, s. r. o.", dispute: true as const,
+        events: [ev("2025-12-10", "objednávka"), ev("2026-11-02", "podklady prijaté")] },
+      [VADY]: { facts: [{ section: "entities" as const, value: "SYN Tatran Automatika, s. r. o." }] },
+    };
+    const out = view({ statuses });
+    const uhrada = out.match(/<a class="lw-dnes-card lw-klient-card" title="Úhrada dodávok".*?<\/a>/)?.[0] ?? "";
+    expect(uhrada).toContain('<span class="lw-klient-details"><span class="lw-klient-against" data-lawoss-card-against="" title="SYN Partner 001, s. r. o.">proti: SYN Partner 001, s. r. o.</span></span>');
+    expect(uhrada).toMatch(/<span class="lw-klient-phase" title="[^"]+"><span class="sr-only">[^<]+<\/span>Doplnenie podkladov<\/span>/);
+    expect(uhrada).toContain('data-lawoss-card-events="2"');
+    expect(uhrada).toMatch(/<span class="lw-klient-rail-date">10\. 12\. 2025<\/span>/);
+    expect(uhrada).toMatch(/data-last="true"><i aria-hidden="true" class="lw-klient-rail-dot"><\/i><span class="lw-klient-rail-date">2\. 11\.<\/span>/);
+    expect(uhrada).toMatch(/<span class="lw-klient-next" title="Doplniť originály"><span class="lw-klient-next-label">Ďalší krok<\/span><span class="lw-klient-next-text">Doplniť originály<\/span><\/span><span class="lw-klient-foot">/);
+    expect(uhrada).not.toContain("data-unprocessed");
+    const vady = out.match(/<a class="lw-dnes-card lw-klient-card" title="Vady rekonštrukcie".*?<\/a>/)?.[0] ?? "";
+    expect(vady).not.toContain("data-lawoss-card-against");
+    expect(vady).not.toContain("lw-klient-rail");
+    expect(vady).toContain('data-lawoss-card-fact="entities"');
+    // Bez sumy a bez napevno daných etáp sporu.
+    expect(out).not.toMatch(/€|žaloba<\/span>|výzva<\/span>/);
+  });
+
+  test("nespracovaný prípad: čiarkovaná karta s „Zatiaľ nespracované“ a výzvou, stále jeden odkaz na prípad", () => {
+    const fresh = matter(`${UHRADA}-novy`, { title: "Vyúčtovanie nájmu", counts: { records: 0, evidence: 0, subjects: 0 } });
+    const out = view({ matters: [fresh] });
+    const card = out.match(/<a class="lw-dnes-card lw-klient-card" title="Vyúčtovanie nájmu"[^>]*>.*?<\/a>/)?.[0] ?? "";
+    expect(card).toContain(`href="${liteMatterLink(fresh.path)}"`);
+    expect(card).toContain('data-unprocessed="true"');
+    expect(card).toMatch(/<span class="lw-klient-setup" data-lawoss-card-unprocessed=""><span class="lw-klient-setup-note">.*Zatiaľ nespracované<\/span><span class="lw-klient-setup-go" aria-hidden="true">Spracovať prípad/);
+    expect(card.match(/<a /g)?.length).toBe(1);
+    expect(card).not.toContain("<button");
+    expect(card).not.toMatch(/\bspis\b/i);
   });
 });

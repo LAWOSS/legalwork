@@ -18,7 +18,11 @@ export type CardTerm = { kind: "deadline" | "work"; date: string; title: string;
 /** Fáza a ďalší krok z `_STATUS.md`; `stale` = ručný stav je starší než pamäť. */
 export type CardStatus = { phase?: string; nextStep?: string; stale?: true; against?: string;
   /** Vec je konanie: druhá strana je protistrana („proti“). Pri korporátnej veci alebo transakcii je to len druhá strana. */
-  dispute?: true; facts?: readonly CardFact[] };
+  dispute?: true; facts?: readonly CardFact[];
+  /** Najviac štyri posledné datované udalosti prípadu (`caseEvents`), od najstaršej; bez udalostí pole chýba. */
+  events?: readonly CardEvent[] };
+/** Udalosť z histórie záznamu prípadu (`## History`): deň, text a voliteľný druh. */
+export type CardEvent = { date: string; text: string; kind?: string };
 /** Riadok karty z rodiny pohľadu prípadu: sekcia (názov sa prekladá pri vykreslení) a jej prvé hodnoty. */
 export type CardFact = { section: SectionId; value: string };
 
@@ -51,6 +55,36 @@ export function cardDetails(views: Pick<MatterViews, "base" | "blocks">): Pick<C
   const dispute = views.blocks.some((block) => block.family === "procedural");
   return { ...(opposing.length ? { against: opposing.join(", ") } : {}), ...(opposing.length && dispute ? { dispute: true as const } : {}), ...(facts.length ? { facts } : {}) };
 }
+
+export const EVENTS_SHOWN = 4;
+
+/**
+ * Os udalostí karty: datované udalosti z vlastných záznamov prípadu (nie zdedených z klienta či kancelárie, inak by
+ * tá istá udalosť bola na každej karte). Udalosti s druhom (`kind`) majú prednosť; bez nich všetky. Len platné dni,
+ * bez duplicít, najviac `limit` posledných, zoradené od najstaršej. Nič sa nevymýšľa: bez histórie prázdne pole.
+ */
+export function caseEvents(input: Pick<MatterInput, "path" | "records" | "recordFiles">, limit = EVENTS_SHOWN): CardEvent[] {
+  // Cesty zo servera a cesta prípadu môžu mať rôzny Unicode tvar (macOS NFD): porovnáva sa v NFC.
+  const root = `${input.path.normalize("NFC")}/`;
+  const own = input.records.filter((record) => {
+    const file = input.recordFiles?.[record.id];
+    return !file || file.normalize("NFC").startsWith(root);
+  });
+  const seen = new Set<string>();
+  const all = own.flatMap((record) => record.timeline).flatMap((entry): CardEvent[] => {
+    const date = entry.date.trim().slice(0, 10);
+    const text = entry.text.trim();
+    const key = `${date}\u0000${text}`;
+    if (!isCalendarDay(date) || !text || seen.has(key)) return [];
+    seen.add(key);
+    return [{ date, text, ...(entry.kind?.trim() ? { kind: entry.kind.trim() } : {}) }];
+  });
+  const kinded = all.filter((event) => event.kind);
+  const pool = kinded.length ? kinded : all;
+  const byDate = (a: CardEvent, b: CardEvent) => a.date.localeCompare(b.date) || a.text.localeCompare(b.text, "cs");
+  return limit > 0 ? [...pool].sort(byDate).slice(-limit) : [];
+}
+
 /** `invalid`: pôvodný text neplatného dátumu úlohy alebo lehoty prípadu (N-A7-4), na overenie. */
 export type CaseCard = { matter: MatterOverview; term?: CardTerm; invalid?: string; status: CardStatus };
 

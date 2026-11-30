@@ -18,12 +18,23 @@
 .lw-klient-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--lw-text-secondary); }
 .lw-klient .lw-dnes-quiet.lw-klient-quiet { margin: -8px 2px 0; }
 
-/* Dlaždice: štyri v rade ako na Dnes; dve až pod 620 px obsahu, jedna pod 380 px. Podľa šírky prehľadu (container),
-   nie okna: ten istý prehľad je aj ~480 px karta vedľa chatu. */
-.lw-klient .lw-klient-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+/* Tri čísla: „Čaká na vás“ (prvé, širšie), najbližší termín, prípady; dve pod 620 px obsahu („Čaká na vás“ cez celú
+   šírku), jedna pod 380 px. Podľa šírky prehľadu (container), nie okna: ten istý prehľad je aj ~480 px karta vedľa chatu. */
+.lw-klient .lw-klient-tiles { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
 @container lw-klient (width < 620px) { .lw-klient .lw-klient-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container lw-klient (width < 620px) { .lw-klient .lw-klient-tiles > [data-lawoss-tile="waiting"] { grid-column: 1 / -1; } }
 @container lw-klient (width < 380px) { .lw-klient .lw-klient-tiles { grid-template-columns: minmax(0, 1fr); } }
-.lw-klient .lw-klient-tiles > .lw-dnes-tile { padding: 16px 18px; }
+.lw-klient .lw-klient-tiles > .lw-dnes-tile { gap: 4px; padding: 18px 20px; }
+.lw-klient .lw-klient-tiles .lw-dnes-num { min-height: 38px; font-size: 32px; letter-spacing: -0.01em; }
+.lw-klient .lw-klient-tiles .lw-dnes-num small { font-size: 14px; }
+/* Prázdne stavy pokojne: tlmená pomlčka menším písmom, vysvetlenie pod ňou. */
+.lw-klient .lw-klient-tiles > [data-state="none"] .lw-dnes-num, .lw-klient .lw-klient-tiles .lw-dnes-num[data-tone="muted"] { font-size: 26px; font-weight: 500; }
+/* „Čaká na vás“ s položkami: zlatá glazúra z today.css a k nej vlasová linka navrchu (::after drží odlesk). */
+.lw-klient .lw-dnes-tile[data-gold]::before {
+  content: ""; position: absolute; left: 18px; right: 18px; top: 0; height: 1px; pointer-events: none;
+  background: var(--lw-panel-hairline);
+}
+.lw-klient .lw-dnes-tile[data-gold] .lw-dnes-tile-label { color: var(--td-gold-hi); }
 /* Číslo a štítok druhu termínu v jednom riadku; štítok ide pod číslo, len keď sa vedľa nezmestí. */
 .lw-klient-num-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; min-width: 0; }
 .lw-klient .lw-klient-num-row > .lw-dnes-pill { margin: 0; padding: 2px 8px; font-size: 11px; }
@@ -60,8 +71,8 @@
 .lw-klient .lw-today-strip[data-compact] .lw-today-tip { min-width: 180px; left: auto; right: 0; transform: translate(0, 4px); }
 .lw-klient .lw-today-strip[data-compact] .lw-today-day > a:is(:hover, :focus-visible) .lw-today-tip { transform: translate(0, 0); }
 
-/* Karty prípadov: tri v rade, pod 620 px obsahu dve, pod 400 px jedna. Bez prázdneho tela: názov najviac dva riadky,
-   dole jeden nízky riadok (spisová značka · súd | úlohy), ktorý drží `margin-top: auto` na spodku karty. */
+/* Karty prípadov ako jeden stĺpec bohatších kariet (návrh 30. 11. 2026): názov, druhá strana a riadky podľa druhu
+   veci, fáza, os udalostí, ďalší krok za vlasovou linkou a dole spisová značka · súd | úlohy. */
 .lw-klient-cases { display: grid; gap: 12px; }
 .lw-klient-cases-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
 .lw-klient-cases-head > .lw-dnes-h2, .lw-klient-cases > .lw-dnes-h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
@@ -75,28 +86,51 @@
 .lw-klient-search::placeholder { color: var(--lw-text-tertiary); }
 .lw-klient-search:hover { border-color: color-mix(in srgb, var(--td-gold) 45%, transparent); }
 .lw-klient-count { padding: 1px 8px; border-radius: var(--lw-radius-full, 9999px); background: color-mix(in srgb, var(--lw-text-primary) 7%, transparent); font-size: 12px; font-weight: 500; color: var(--lw-text-secondary); font-variant-numeric: tabular-nums; }
-.lw-klient-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-@container lw-klient (width < 620px) { .lw-klient-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container lw-klient (width < 400px) { .lw-klient-grid { grid-template-columns: minmax(0, 1fr); } }
-.lw-klient-card.lw-dnes-card { gap: 8px; padding: 14px 16px; }
+.lw-klient-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.lw-klient-card.lw-dnes-card { gap: 10px; padding: 18px 20px; }
+/* Pri hoveri a fokuse zlatá vlasová linka navrchu karty (bez zvislého prúžku). */
+.lw-klient-card.lw-dnes-card::before {
+  content: ""; position: absolute; left: 20px; right: 20px; top: -1px; height: 1px; pointer-events: none;
+  background: var(--lw-panel-hairline); opacity: 0; transition: opacity 200ms var(--td-ease);
+}
+.lw-klient-card.lw-dnes-card:is(:hover, :focus-visible)::before { opacity: 1; }
 .lw-klient-kind { min-width: 0; max-width: 62%; overflow: hidden; text-overflow: ellipsis; }
 .lw-klient-card-title {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
-  font-size: 15px; line-height: 1.3;
+  font-size: 16px; line-height: 1.3; letter-spacing: -0.005em;
 }
 .lw-klient-ref { min-width: 0; font-family: var(--lw-font-mono); font-size: 11.5px; color: var(--lw-text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lw-klient-phase { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; font-weight: 500; color: var(--lw-text-primary); }
-.lw-klient-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 2px; font-size: 12px; color: var(--lw-text-tertiary); }
+/* Fáza ako zlatistý štítok (len keď je zapísaná). */
+.lw-klient-phase-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.lw-klient-phase {
+  display: inline-block; max-width: 100%; height: 26px; padding: 0 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border: 1px solid var(--lw-gold-glaze-border); border-radius: var(--lw-radius-full, 9999px); background: var(--lw-gold-glaze);
+  font-size: 12.5px; line-height: 24px; font-weight: 500; color: var(--td-gold-hi);
+}
+/* Spodok karty: ďalší krok za vlasovou linkou, pod ním značka a úlohy; bez ďalšieho kroku nesie linku päta. */
+.lw-klient-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--td-line); font-size: 12px; color: var(--lw-text-tertiary); }
+.lw-klient-next + .lw-klient-foot { margin-top: 0; padding-top: 0; border-top: 0; }
 .lw-klient-foot small { flex: none; font-size: 12px; color: var(--lw-text-secondary); font-variant-numeric: tabular-nums; }
-.lw-klient-next { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--lw-text-secondary); }
-.lw-klient-next svg { flex: none; color: var(--td-gold); }
+.lw-klient-next { display: flex; align-items: baseline; gap: 12px; min-width: 0; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--td-line); font-size: 13px; color: var(--lw-text-secondary); }
+.lw-klient-next-label { flex: none; color: var(--lw-text-tertiary); }
+.lw-klient-next-text {
+  min-width: 0; color: var(--lw-text-primary); font-weight: 500; line-height: 1.4;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+}
 .lw-klient-all { justify-self: start; }
 
-/* „Čaká na vás“ | „Najbližšie lehoty“: užší panel čakania a širší zoznam lehôt (5 : 7) od 620 px obsahu, pod tým
-   pod sebou. Pravidlo je v kontajneri `lw-klient`, inak by prebilo zalomenie z today.css na každej šírke. */
-.lw-klient .lw-klient-cols { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-@container lw-klient (width >= 620px) { .lw-klient .lw-klient-cols { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); } }
-.lw-klient-cols > .lw-dnes-panel { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; }
+/* Dva stĺpce od 800 px šírky prehľadu (obsah stránky má najviac 72rem): vľavo prípady, „Čaká na vás“ a chaty,
+   vpravo otvorené úlohy, 14 dní a lehoty. Pod 800 px pod sebou v tom istom poradí. Nie `lw-dnes-cols`: jej
+   nepomenovaný @container z today.css by sa chytil kontajnera `lw-klient`. */
+.lw-klient-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+@container lw-klient (width >= 800px) { .lw-klient .lw-klient-layout { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); } }
+.lw-klient-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+/* Bočný stĺpec ostáva pri posúvaní kariet na mieste, len keď je okno dosť vysoké: inak by spodok (lehoty) nebolo
+   vidieť až do konca stránky. Bez `overflow` (sticky aj bublinka dní by sa orezali). */
+@media (min-height: 900px) {
+  @container lw-klient (width >= 800px) { .lw-klient .lw-klient-side { position: sticky; top: 16px; } }
+}
+.lw-klient-col > .lw-dnes-panel { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; }
 /* Tri malé čísla vedľa seba: ikona a číslo v riadku, popis pod nimi. */
 .lw-klient .lw-dnes-minis { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .lw-klient .lw-dnes-mini { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 8px; padding: 8px 9px; }
@@ -113,7 +147,12 @@
 }
 .lw-klient .lw-dnes-item[data-kind="deadline"] .lw-dnes-item-text > span { grid-column: 3; grid-row: 2; min-width: 0; }
 .lw-klient .lw-dnes-item[data-kind="deadline"] > .lw-dnes-pill { grid-column: 2; grid-row: 2; padding: 1px 8px; font-size: 11px; }
-.lw-klient-cols .lw-dnes-h2 { margin: 0; }
+.lw-klient-col .lw-dnes-h2 { display: flex; align-items: center; margin: 0; font-size: 15px; }
+/* V úzkom bočnom stĺpci smie názov úlohy na dva riadky, aby sa nelámal po pár slovách. */
+.lw-klient-side .lw-klient-open-tasks .lw-dnes-item-text > b {
+  white-space: normal; line-height: 1.3;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+}
 .lw-klient-inputs { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; font-size: 12px; color: var(--lw-text-secondary); }
 .lw-klient-inputs b { font-weight: 600; color: var(--lw-text-primary); font-variant-numeric: tabular-nums; }
 .lw-klient-inputs-title { color: var(--lw-text-tertiary); }
@@ -204,7 +243,13 @@
 .lw-klient-id::before { content: ""; position: absolute; left: 18px; right: 18px; top: -1px; height: 1px; background: var(--lw-panel-hairline); }
 .lw-klient-id-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .lw-klient-id-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
-.lw-klient-id-chips .lw-dnes-pill { display: inline-flex; align-items: center; gap: 5px; }
+/* Štítky karty klienta ako obrysové čipy; jediná kovová akcia obrazovky je „Overiť v registri“. */
+.lw-klient-id-chips .lw-dnes-pill {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--lw-text-primary) 14%, transparent); background: transparent; font-size: 12.5px; font-weight: 400;
+}
+.lw-klient-id-chips .lw-dnes-pill[data-tone="amber"] { border-color: color-mix(in srgb, var(--dn-amber) 42%, transparent); }
+.lw-klient-id-chips .lw-dnes-pill[data-tone="green"] { border-color: color-mix(in srgb, var(--dn-green) 42%, transparent); color: var(--dn-green); }
 .lw-klient-id-actions, .lw-klient-id-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .lw-klient-id-actions .lw-dnes-secondary { display: inline-flex; align-items: center; gap: 6px; }
 .lw-klient-id-verify, .lw-matter-setup-go { height: 34px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--lw-metal); color: var(--lw-on-gold); font: inherit; font-size: 13px; font-weight: 600;
@@ -221,12 +266,56 @@
 .lw-klient-id-empty, .lw-klient-id-note { color: var(--lw-text-tertiary); font-size: 13px; }
 @container lw-klient (width < 620px) { .lw-klient-id-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lw-klient-id-grid > div:nth-child(odd) { padding-left: 0; border-left: 0; } }
 
-/* Karta prípadu: protistrana a riadky podľa druhu veci; nespracovaný prípad má vlastný tichý riadok. */
-.lw-klient-against { font-size: 12.5px; color: var(--lw-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lw-klient-fact { font-size: 12.5px; color: var(--lw-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Karta prípadu: druhý riadok s druhou stranou a riadkami podľa druhu veci (každá položka sa oreže sama). */
+.lw-klient-details { display: flex; flex-wrap: wrap; gap: 4px 18px; min-width: 0; margin-top: -4px; }
+.lw-klient-against, .lw-klient-fact { min-width: 0; max-width: 100%; font-size: 13px; color: var(--lw-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lw-klient-fact-label { color: var(--lw-text-tertiary); margin-right: 6px; }
-.lw-klient-setup { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--lw-gold-hi); }
 .lw-klient-open-tasks .lw-klient-count { margin-left: 8px; }
+
+/* Os udalostí: bodky na tenkej čiare, posledná zlatá; pod bodkou krátky dátum a jeden orezaný riadok textu. */
+.lw-klient-rail { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 2px 0 0; }
+.lw-klient-rail-step { position: relative; display: grid; gap: 3px; min-width: 0; padding-right: 10px; }
+.lw-klient-rail-step::before {
+  content: ""; position: absolute; left: 9px; right: 0; top: 4px; height: 1px;
+  background: color-mix(in srgb, var(--td-gold) 30%, var(--td-line));
+}
+.lw-klient-rail-step[data-last]::before { content: none; }
+.lw-klient-rail-dot {
+  position: relative; width: 9px; height: 9px; margin-bottom: 4px; border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--td-gold) 60%, transparent); background: var(--lw-surface);
+}
+.lw-klient-rail-step[data-last] .lw-klient-rail-dot { border-color: var(--td-gold); background: var(--td-gold); box-shadow: 0 0 10px color-mix(in srgb, var(--td-gold) 55%, transparent); }
+.lw-klient-rail-date { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--lw-font-mono); font-size: 11.5px; color: var(--lw-text-secondary); font-variant-numeric: tabular-nums; }
+.lw-klient-rail-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--lw-text-tertiary); }
+
+/* Nespracovaný prípad: tichšia čiarkovaná karta, riadok „Zatiaľ nespracované“ a obrysová výzva (nie kovová). */
+.lw-klient-card.lw-dnes-card[data-unprocessed] {
+  border-style: dashed; border-color: color-mix(in srgb, var(--lw-text-primary) 16%, transparent);
+  background: transparent; box-shadow: none;
+}
+.lw-klient-card[data-unprocessed] .lw-klient-card-title { color: var(--lw-text-secondary); }
+.lw-klient-setup { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
+.lw-klient-setup-note { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--lw-text-secondary); }
+.lw-klient-setup-note svg { flex: none; color: var(--td-gold); }
+.lw-klient-setup-go {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 13px; flex: none;
+  border: 1px solid var(--lw-gold-glaze-border); border-radius: var(--lw-radius-full, 9999px);
+  font-size: 12.5px; font-weight: 500; color: var(--td-gold-hi);
+  transition: background 200ms var(--td-ease), box-shadow 200ms var(--td-ease);
+}
+.lw-klient-card[data-unprocessed]:is(:hover, :focus-visible) .lw-klient-setup-go { background: var(--lw-gold-glaze); box-shadow: var(--lw-gold-glaze-shadow); }
+
+/* Pohyb: karty a panely sa pri prvom vykreslení jemne vynoria postupne. Karty s `backwards`: výplň `both` by po
+   skončení držala `transform: none` a zrušila zdvih pri hoveri. */
+.lw-klient-id { animation: lw-okf-rise 620ms var(--td-ease) both; }
+.lw-klient-grid > .lw-klient-card { animation: lw-okf-rise 560ms var(--td-ease) backwards; animation-delay: 120ms; }
+.lw-klient-grid > .lw-klient-card:nth-child(2) { animation-delay: 170ms; }
+.lw-klient-grid > .lw-klient-card:nth-child(3) { animation-delay: 220ms; }
+.lw-klient-grid > .lw-klient-card:nth-child(4) { animation-delay: 270ms; }
+.lw-klient-grid > .lw-klient-card:nth-child(n + 5) { animation-delay: 320ms; }
+.lw-klient-side > .lw-dnes-panel:nth-child(1) { --lw-i: 2; }
+.lw-klient-side > .lw-dnes-panel:nth-child(n + 2) { --lw-i: 3; }
+.lw-klient-main > .lw-dnes-panel { --lw-i: 4; }
 
 /* Priečinok klienta ako jeden riadok pod prehľadom. */
 .lw-klient-folder-line { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border: 1px solid var(--td-line, rgba(255,255,255,.08)); border-radius: var(--lw-radius-panel); font-size: 13px; color: var(--lw-text-secondary); }
@@ -239,3 +328,10 @@
 
 /* Polia projektu upstreamu (opisujú prípad) ustúpia, len keď prehľad naozaj ukazuje údaje z karty klienta. */
 .lw-project-page-content:has([data-lawoss-client-identity]) [data-lawoss-project-metadata] { display: none; }
+
+/* Bez pohybu: posledné v súbore, aby prebili pravidlá vynorenia vyššie. */
+@media (prefers-reduced-motion: reduce) {
+  .lw-klient-id, .lw-klient-grid > .lw-klient-card { animation: none; }
+  .lw-klient a.lw-dnes-card:hover, .lw-klient a.lw-dnes-tile:hover, .lw-klient button.lw-dnes-tile:hover { transform: none; }
+  .lw-klient-card.lw-dnes-card::before, .lw-klient-setup-go { transition: none; }
+}
