@@ -147,6 +147,15 @@ test("canonical validator exposes a broken related link with its source file and
   expect(buildCockpit(out, MATTER, TODAY)?.okfValid).toBe(false);
 });
 
+test("strany uvedené menom v zázname spisu sa na stránke prípadu ukážu, odkazy na subjekty sa nezdvoja", async () => {
+  const out = await readWorkspaceMemory(fakeClient({
+    [`${MATTER}/matter.md`]: "---\ntype: spis\ntitle: Úhrada dodávok\n---\n",
+    [`${MATTER}/memory/M-001.md`]: record("M-001", "matter", 'parties: ["S-001", "SYN Partner 001, s. r. o.", "subject S-001"]\n'),
+    [`${MATTER}/memory/S-001.md`]: record("S-001", "subject", "role: client\n"),
+  }), "ws", TODAY);
+  expect(buildCockpit(out, MATTER, TODAY)?.parties.map((p) => p.name)).toEqual(["SYN Partner 001, s. r. o.", "subject S-001"]);
+});
+
 test("inherited client intake stays pending with client scope instead of becoming matter-owned", async () => {
   const client = "AK/N/Novák Jan";
   const out = await readWorkspaceMemory(fakeClient({

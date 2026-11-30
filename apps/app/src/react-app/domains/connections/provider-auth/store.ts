@@ -637,8 +637,14 @@ export function createProviderAuthStore(options: CreateProviderAuthStoreOptions)
       return { connected: value?.connected.includes(providerId) === true, pending: false, message: t("providers.connected_named", { name: providerName(providerId) }) };
     } catch (error) {
       if (generation !== authGeneration) return { connected: false, pending: false };
-      setStateField("providerAuthError", describeProviderError(error, t("providers.oauth_failed")));
-      throw error;
+      // LAWOSS: odmietnutý pokus je mŕtvy. Ďalšie odoslanie kódu by len zopakovalo jeho uloženú chybu,
+      // preto sa zahodí a nový pokus začne novým otvorením prehliadača.
+      if (code?.trim()) attempts.delete(key);
+      // LAWOSS: predplatné Claude odmieta Anthropic na svojej strane; surový anglický text nahradí zrozumiteľná rada.
+      const rejected = providerId === "anthropic" && attempt.type === "oauth";
+      const message = rejected ? t("providers.claude_oauth_rejected") : describeProviderError(error, t("providers.oauth_failed"));
+      setStateField("providerAuthError", message);
+      throw rejected ? new Error(message, { cause: error }) : error;
     }
   }
 

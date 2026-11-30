@@ -2652,6 +2652,7 @@ export default {
   "updates.channel_note": "Stabilný kanál dostáva plne otestované vydania. Alfa obsahuje najnovšie zmeny, ale môže byť menej vyladená.",
   "workspace.live_logs": "Živé logy",
   "workspace.docker_debug_details": "Podrobnosti ladenia Dockera",
+  "providers.claude_oauth_rejected": "Anthropic prihlásenie predplatným Claude odmietol. Skúste to neskôr novým otvorením prehliadača, alebo pripojte Anthropic API kľúčom.",
   "providers.claude_consumer_terms": "Prihlásenie cez Claude Pro/Max používa vaše osobné predplatné Claude. Spotrebiteľské podmienky Anthropic obmedzujú toto OAuth na Claude Code a claude.ai, takže použitie treťou stranou môže tieto podmienky porušovať a môže byť bez upozornenia zablokované. Na spoľahlivý a povolený prístup použite „Vytvoriť API kľúč“ alebo namiesto toho zadajte API kľúč Anthropic.",
   "providers.connect_subtitle": "Prihláste sa do služieb alebo použite poskytovateľov spravovaných vašou organizáciou.",
   "providers.loading": "Načítavajú sa poskytovatelia…",

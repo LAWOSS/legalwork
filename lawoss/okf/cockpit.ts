@@ -223,10 +223,18 @@ function deadlines(input: MatterInput, todayIso: string): CockpitDeadline[] {
 /** Subjekty a `participants` zo živých záznamov; bez mena sa nič neukáže (validátor to hlási). */
 function parties(input: MatterInput): CockpitParty[] {
   const out: CockpitParty[] = [];
+  const ids = new Set(input.records.map((r) => r.id));
+  const named = new Set(input.records.filter((r) => r.type === "subject" && !isRetired(r)).map((r) => r.title.trim().toLowerCase()));
   for (const r of input.records) {
     if (isRetired(r)) continue;
     const file = fileOf(input, r);
     if (r.type === "subject") out.push({ name: r.title, ...(r.role ? { role: valueLabel("role", r.role, r.jurisdiction) } : {}), recordId: r.id, file });
+    // Strana uvedená v zázname spisu menom (nie odkazom na záznam subjektu) sa ukáže tiež; inak by spis so stranami
+    // zapísanými len v obale vyzeral, akoby strany nemal.
+    if (r.type === "matter") for (const party of r.parties ?? []) {
+      const name = party.trim();
+      if (name && !ids.has(name) && !named.has(name.toLowerCase())) out.push({ name, recordId: r.id, file });
+    }
     for (const p of r.participants ?? []) {
       const name = p.name?.trim();
       if (name) out.push({ name, ...(p.role ? { role: p.role } : {}), ...(p.contact ? { contact: p.contact } : {}), recordId: r.id, file });
