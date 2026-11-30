@@ -64,9 +64,11 @@ export const EVENTS_SHOWN = 4;
  * bez duplicít, najviac `limit` posledných, zoradené od najstaršej. Nič sa nevymýšľa: bez histórie prázdne pole.
  */
 export function caseEvents(input: Pick<MatterInput, "path" | "records" | "recordFiles">, limit = EVENTS_SHOWN): CardEvent[] {
+  // Cesty zo servera a cesta prípadu môžu mať rôzny Unicode tvar (macOS NFD): porovnáva sa v NFC.
+  const root = `${input.path.normalize("NFC")}/`;
   const own = input.records.filter((record) => {
     const file = input.recordFiles?.[record.id];
-    return !file || file.startsWith(`${input.path}/`);
+    return !file || file.normalize("NFC").startsWith(root);
   });
   const seen = new Set<string>();
   const all = own.flatMap((record) => record.timeline).flatMap((entry): CardEvent[] => {

@@ -285,7 +285,7 @@
   border: 1.5px solid color-mix(in srgb, var(--td-gold) 60%, transparent); background: var(--lw-surface);
 }
 .lw-klient-rail-step[data-last] .lw-klient-rail-dot { border-color: var(--td-gold); background: var(--td-gold); box-shadow: 0 0 10px color-mix(in srgb, var(--td-gold) 55%, transparent); }
-.lw-klient-rail-date { font-family: var(--lw-font-mono); font-size: 11.5px; color: var(--lw-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lw-klient-rail-date { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--lw-font-mono); font-size: 11.5px; color: var(--lw-text-secondary); font-variant-numeric: tabular-nums; }
 .lw-klient-rail-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--lw-text-tertiary); }
 
 /* Nespracovaný prípad: tichšia čiarkovaná karta, riadok „Zatiaľ nespracované“ a obrysová výzva (nie kovová). */

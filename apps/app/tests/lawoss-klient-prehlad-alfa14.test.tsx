@@ -350,6 +350,9 @@ describe("bohatšia karta prípadu (návrh 30. 11. 2026)", () => {
     ];
     const recordFiles = { "M001-L1": `${UHRADA}/memory/M001-L1.md`, "C001-N1": "Klienti/Tatran/memory/C001-N1.md", "OF-N1": "_kancelaria/memory/OF-N1.md" };
     expect(caseEvents({ path: UHRADA, records, recordFiles })).toEqual([ev("2026-01-05", "vlastná")]);
+    // Cesta prípadu v NFC, súbor zo servera v NFD (macOS): stále vlastný záznam.
+    const nfc = "Klienti/Tatran/Spisy/M003-úhrada";
+    expect(caseEvents({ path: nfc, records: [records[0]], recordFiles: { "M001-L1": `${nfc.normalize("NFD")}/memory/M001-L1.md` } })).toEqual([ev("2026-01-05", "vlastná")]);
   });
 
   test("karta: druhý riadok, fáza ako štítok, os udalostí a ďalší krok nad pätou; korporátna vec bez protistrany je úplná", () => {

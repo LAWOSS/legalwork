@@ -80,7 +80,7 @@ export function ClientDashboardView({ workspaceId, locale, todayIso, matters, de
             inputs={inputs} inputsFailed={inputsFailed} evidence={matters.reduce((sum, m) => sum + m.counts.evidence, 0)} tasks={openTaskTotal(matters)} />
           {chats?.length ? <ContinueChats workspaceId={workspaceId} chats={chats} locale={locale} text={text} /> : null}
         </div>
-        <aside className="lw-klient-col lw-klient-side" aria-label={text("client_overview_deadlines")}>
+        <aside className="lw-klient-col lw-klient-side">
           <OpenTasks matters={matters} locale={locale} text={text} />
           {todayModel ? <DeadlineStrip deadlines={todayModel.deadlines} tasks={todayModel.tasks} todayIso={todayIso} locale={locale} text={text} compact /> : null}
           <DeadlineList workspaceId={workspaceId} deadlines={deadlines} todayIso={todayIso} locale={locale} text={text} evidence={deadlineEvidence} readFailed={readFailed} />
