@@ -1,0 +1,320 @@
+import { describe, expect, test } from "bun:test";
+import { IsdsFailure, createIsdsClient, parseDataBoxId, parseMessageId, type IsdsError } from "../src/index.js";
+import { NS, ok, recordingTransport, soapOk, soapStatus } from "./helpers.js";
+
+const PASSWORD = "s3cret-Pass&word";
+
+function boxId(value: string) {
+  const id = parseDataBoxId(value);
+  if (id === null) throw new Error("bad fixture id");
+  return id;
+}
+
+function messageId(value: string) {
+  const id = parseMessageId(value);
+  if (id === null) throw new Error("bad fixture id");
+  return id;
+}
+
+async function failureOf(run: () => Promise<unknown>): Promise<IsdsError> {
+  try {
+    await run();
+  } catch (error) {
+    if (error instanceof IsdsFailure && error.detail.kind !== "not_cms" && error.detail.kind !== "invalid_zfo") {
+      return error.detail;
+    }
+    throw error;
+  }
+  throw new Error("expected a failure");
+}
+
+function clientFor(reply: Parameters<typeof recordingTransport>[0], environment: "production" | "test" = "test") {
+  const recorded = recordingTransport(reply);
+  const client = createIsdsClient({ environment, username: "user1", password: PASSWORD, transport: recorded.transport });
+  return { client, requests: recorded.requests };
+}
+
+describe("endpoints and credentials", () => {
+  test("routes each operation to its service on the chosen environment", async () => {
+    const { client, requests } = clientFor(() => ok(soapOk("MarkMessageAsDownloaded", "")), "production");
+    await client.markDownloaded(messageId("123"));
+    expect(requests[0]?.url).toBe("https://ws1.mojedatovaschranka.cz/DS/dx");
+
+    const test = clientFor(() => ok(soapOk("FindDataBox", "<p:dbResults/>", "dbStatus")));
+    await test.client.findDataBox({ ic: "12345678" });
+    expect(test.requests[0]?.url).toBe("https://ws1.czebox.cz/DS/df");
+  });
+
+  test("sends HTTP Basic auth and never exposes the password on the client object", async () => {
+    const { client, requests } = clientFor(() => ok(soapOk("MarkMessageAsDownloaded", "")));
+    await client.markDownloaded(messageId("1"));
+    const header = requests[0]?.headers["Authorization"] ?? "";
+    expect(Buffer.from(header.replace("Basic ", ""), "base64").toString("utf8")).toBe(`user1:${PASSWORD}`);
+    expect(JSON.stringify(client)).not.toContain(PASSWORD);
+    expect(String(client)).not.toContain(PASSWORD);
+    expect(Object.values(client).map(String).join()).not.toContain(PASSWORD);
+  });
+
+  test("transport failures surface a typed network error without leaking the password", async () => {
+    const { client } = clientFor(() => {
+      throw new TypeError(`connect failed for ${PASSWORD}`);
+    });
+    const error = await failureOf(() => client.ownerInfo());
+    expect(error.kind).toBe("network");
+    expect(JSON.stringify(error)).not.toContain(PASSWORD);
+  });
+});
+
+describe("error mapping", () => {
+  test("HTTP 401 is auth", async () => {
+    const { client } = clientFor(() => ({ status: 401, body: "" }));
+    expect(await failureOf(() => client.ownerInfo())).toEqual({ kind: "auth" });
+  });
+
+  test("other non-200 statuses are http errors", async () => {
+    const { client } = clientFor(() => ({ status: 503, body: "unavailable" }));
+    expect(await failureOf(() => client.ownerInfo())).toEqual({ kind: "http", status: 503 });
+  });
+
+  test("status 0001 with an expiry message is password_expired", async () => {
+    const { client } = clientFor(() => ok(soapStatus("GetListOfReceivedMessages", "0001", "Authentication failed: password expired")));
+    expect((await failureOf(() => client.listMessages({ direction: "received" }))).kind).toBe("password_expired");
+  });
+
+  test("status 0001 otherwise is auth", async () => {
+    const { client } = clientFor(() => ok(soapStatus("GetListOfReceivedMessages", "0001", "Authentication failed")));
+    expect(await failureOf(() => client.listMessages({ direction: "received" }))).toEqual({ kind: "auth" });
+  });
+
+  test("a missing message is not_found", async () => {
+    const { client } = clientFor(() => ok(soapStatus("SignedMessageDownload", "1211", "Message not found")));
+    expect((await failureOf(() => client.downloadSignedMessage(messageId("9"), "received"))).kind).toBe("not_found");
+  });
+
+  test("unknown status codes carry code and message", async () => {
+    const { client } = clientFor(() => ok(soapStatus("CreateMessage", "1234", "Something odd")));
+    const files = [{ name: "a.pdf", mimeType: "application/pdf", bytes: new Uint8Array([1]) }];
+    expect(await failureOf(() => client.createMessage({ recipient: boxId("abc1234"), annotation: "x", files }))).toEqual({
+      kind: "isds",
+      code: "1234",
+      message: "Something odd",
+    });
+  });
+
+  test("a SOAP Fault is an isds error", async () => {
+    const fault =
+      `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault>` +
+      `<faultcode>soap:Server</faultcode><faultstring>Internal failure</faultstring></soap:Fault></soap:Body></soap:Envelope>`;
+    const { client } = clientFor(() => ({ status: 500, body: fault }));
+    expect(await failureOf(() => client.ownerInfo())).toEqual({ kind: "isds", code: "soap:Server", message: "Internal failure" });
+  });
+
+  test("garbage bodies are malformed responses", async () => {
+    const { client } = clientFor(() => ok("<html>not soap</html>"));
+    expect((await failureOf(() => client.ownerInfo())).kind).toBe("malformed_response");
+  });
+});
+
+describe("ownerInfo", () => {
+  test("returns own box id and name", async () => {
+    const { client, requests } = clientFor(() =>
+      ok(
+        soapOk(
+          "GetOwnerInfoFromLogin",
+          "<p:dbOwnerInfo><p:dbID>abc1234</p:dbID><p:dbType>PFO_ADVOK</p:dbType><p:pnFirstName>Test</p:pnFirstName><p:pnLastName>Osoba</p:pnLastName></p:dbOwnerInfo>",
+          "dbStatus",
+        ),
+      ),
+    );
+    const owner = await client.ownerInfo();
+    expect({ ...owner, id: String(owner.id) }).toEqual({ id: "abc1234", name: "Test Osoba", type: "PFO_ADVOK" });
+    expect(requests[0]?.url).toEndWith("/DS/DsManage");
+    expect(requests[0]?.body).toContain(`<v20:GetOwnerInfoFromLogin></v20:GetOwnerInfoFromLogin>`);
+  });
+});
+
+describe("listMessages", () => {
+  const record = (id: string, extra = "") =>
+    `<p:dmRecord><p:dmID>${id}</p:dmID><p:dbIDSender>snd0001</p:dbIDSender><p:dmSender>Odesilatel s.r.o.</p:dmSender>` +
+    `<p:dbIDRecipient>rcp0002</p:dbIDRecipient><p:dmRecipient>Prijemce</p:dmRecipient><p:dmAnnotation>Vec ${id}</p:dmAnnotation>` +
+    `<p:dmSenderRefNumber>SZ 1/2026</p:dmSenderRefNumber><p:dmMessageStatus>6</p:dmMessageStatus>` +
+    `<p:dmDeliveryTime>2026-03-01T10:00:00.000+01:00</p:dmDeliveryTime><p:dmAcceptanceTime>2026-03-02T08:00:00.000+01:00</p:dmAcceptanceTime>${extra}</p:dmRecord>`;
+
+  test("maps records, status and refs, and builds a paged request", async () => {
+    const { client, requests } = clientFor(() =>
+      ok(soapOk("GetListOfReceivedMessages", `<p:dmRecords>${record("1001")}${record("1002")}</p:dmRecords>`)),
+    );
+    const page = await client.listMessages({ direction: "received", from: "2026-01-01", to: "2026-03-31", offset: 0, limit: 2 });
+    expect(page.messages).toHaveLength(2);
+    expect(page.nextOffset).toBe(2);
+    expect(page.messages[0]).toMatchObject({
+      id: "1001",
+      senderBoxId: "snd0001",
+      recipientBoxId: "rcp0002",
+      annotation: "Vec 1001",
+      senderRefNumber: "SZ 1/2026",
+      status: 6,
+      statusText: "Doručena přihlášením",
+      deliveryTime: "2026-03-01T10:00:00.000+01:00",
+    });
+    const body = requests[0]?.body ?? "";
+    expect(requests[0]?.url).toEndWith("/DS/dx");
+    expect(body).toContain("<v20:dmFromTime>2026-01-01T00:00:00</v20:dmFromTime>");
+    expect(body).toContain("<v20:dmToTime>2026-03-31T23:59:59</v20:dmToTime>");
+    expect(body).toContain("<v20:dmOffset>1</v20:dmOffset>");
+    expect(body).toContain("<v20:dmLimit>2</v20:dmLimit>");
+  });
+
+  test("a single record and an empty list both normalise to arrays", async () => {
+    const one = clientFor(() => ok(soapOk("GetListOfSentMessages", `<p:dmRecords>${record("5")}</p:dmRecords>`)));
+    const page = await one.client.listMessages({ direction: "sent", limit: 10 });
+    expect(page.messages.map((m) => String(m.id))).toEqual(["5"]);
+    expect(page.nextOffset).toBeNull();
+    expect(one.requests[0]?.body).toContain("GetListOfSentMessages");
+
+    const none = clientFor(() => ok(soapOk("GetListOfReceivedMessages", "<p:dmRecords/>")));
+    expect((await none.client.listMessages({ direction: "received" })).messages).toEqual([]);
+  });
+
+  test("reads fields from dmDm and from attributes", async () => {
+    const nested = `<p:dmRecord dmID="77" dmMessageStatus="4"><p:dmDm><p:dmAnnotation>Vnoreno</p:dmAnnotation></p:dmDm></p:dmRecord>`;
+    const { client } = clientFor(() => ok(soapOk("GetListOfReceivedMessages", `<p:dmRecords>${nested}</p:dmRecords>`)));
+    const [message] = (await client.listMessages({ direction: "received" })).messages;
+    expect(message).toMatchObject({ id: "77", annotation: "Vnoreno", status: 4 });
+  });
+
+  test("rejects invalid paging and dates before any request", async () => {
+    const { client, requests } = clientFor(() => ok(""));
+    expect((await failureOf(() => client.listMessages({ direction: "received", offset: -1 }))).kind).toBe("invalid_input");
+    expect((await failureOf(() => client.listMessages({ direction: "received", limit: 5000 }))).kind).toBe("invalid_input");
+    expect((await failureOf(() => client.listMessages({ direction: "received", from: "yesterday" }))).kind).toBe("invalid_input");
+    expect(requests).toHaveLength(0);
+  });
+});
+
+describe("downloads", () => {
+  const payload = Buffer.from("zfo-bytes").toString("base64");
+
+  test("received and sent downloads use their own operations and decode base64", async () => {
+    const received = clientFor(() => ok(soapOk("SignedMessageDownload", `<p:dmSignature>${payload}</p:dmSignature>`)));
+    expect(Buffer.from(await received.client.downloadSignedMessage(messageId("42"), "received")).toString()).toBe("zfo-bytes");
+    expect(received.requests[0]?.body).toContain("<v20:SignedMessageDownload><v20:dmID>42</v20:dmID>");
+    expect(received.requests[0]?.url).toEndWith("/DS/dz");
+
+    const sent = clientFor(() => ok(soapOk("SignedSentMessageDownload", `<p:dmSignature>${payload}</p:dmSignature>`)));
+    await sent.client.downloadSignedMessage(messageId("42"), "sent");
+    expect(sent.requests[0]?.body).toContain("SignedSentMessageDownload");
+  });
+
+  test("delivery info download returns the signature bytes", async () => {
+    const { client, requests } = clientFor(() => ok(soapOk("GetSignedDeliveryInfo", `<p:dmSignature>${payload}</p:dmSignature>`)));
+    expect(Buffer.from(await client.downloadSignedDeliveryInfo(messageId("42"))).toString()).toBe("zfo-bytes");
+    expect(requests[0]?.body).toContain("GetSignedDeliveryInfo");
+  });
+
+  test("a response without a signature is malformed", async () => {
+    const { client } = clientFor(() => ok(soapOk("SignedMessageDownload", "")));
+    expect((await failureOf(() => client.downloadSignedMessage(messageId("42"), "received"))).kind).toBe("malformed_response");
+  });
+});
+
+describe("findDataBox", () => {
+  test("escapes search values and maps results", async () => {
+    const results =
+      `<p:dbResults><p:dbOwnerInfo><p:dbID>abc1234</p:dbID><p:dbType>PO</p:dbType><p:ic>12345678</p:ic><p:firmName>Firma &amp; syn s.r.o.</p:firmName>` +
+      `<p:adCity>Praha</p:adCity><p:adStreet>Testovaci</p:adStreet><p:adNumberInStreet>5</p:adNumberInStreet><p:adZipCode>11000</p:adZipCode><p:dbState>1</p:dbState><p:dbEffectiveOVM>false</p:dbEffectiveOVM></p:dbOwnerInfo></p:dbResults>`;
+    const { client, requests } = clientFor(() => ok(soapOk("FindDataBox", results, "dbStatus")));
+    const boxes = await client.findDataBox({ name: `Firma <&> "x"`, type: "PO" });
+    expect(requests[0]?.body).toContain("<v20:firmName>Firma &lt;&amp;&gt; &quot;x&quot;</v20:firmName>");
+    expect(requests[0]?.body).not.toContain("<&>");
+    expect(boxes.map((box) => ({ ...box, id: String(box.id) }))).toEqual([
+      { id: "abc1234", name: "Firma & syn s.r.o.", ic: "12345678", type: "PO", state: "1", effectiveOvm: false, address: "Testovaci 5, Praha, 11000" },
+    ]);
+  });
+
+  test("requires at least one criterion", async () => {
+    const { client } = clientFor(() => ok(""));
+    expect((await failureOf(() => client.findDataBox({ type: "PO" }))).kind).toBe("invalid_input");
+  });
+});
+
+describe("markDownloaded", () => {
+  test("posts the message id to the info service", async () => {
+    const { client, requests } = clientFor(() => ok(soapOk("MarkMessageAsDownloaded", "")));
+    await client.markDownloaded(messageId("555"));
+    expect(requests[0]?.body).toContain("<v20:MarkMessageAsDownloaded><v20:dmID>555</v20:dmID>");
+  });
+});
+
+describe("createMessage", () => {
+  const pdf = (name = "zaloba.pdf") => ({ name, mimeType: "application/pdf", bytes: new Uint8Array([37, 80, 68, 70]) });
+  const created = () => ok(soapOk("CreateMessage", "<p:dmID>8001</p:dmID>"));
+
+  test("builds the envelope with escaped values and main/enclosure meta types", async () => {
+    const { client, requests } = clientFor(created);
+    const id = await client.createMessage({
+      recipient: boxId("abc1234"),
+      annotation: `Podani <vec> & "navrh"`,
+      senderRefNumber: "SZ 1 & 2",
+      toHands: "JUDr. <Test>",
+      personalDelivery: true,
+      allowSubstDelivery: false,
+      legalTitle: { law: "99", year: "1963", sect: "1", par: "2", point: "c" },
+      files: [pdf("main & first.pdf"), pdf("priloha.pdf")],
+    });
+    expect(String(id)).toBe("8001");
+    const body = requests[0]?.body ?? "";
+    expect(requests[0]?.url).toEndWith("/DS/dz");
+    expect(body).toContain("<v20:dmAnnotation>Podani &lt;vec&gt; &amp; &quot;navrh&quot;</v20:dmAnnotation>");
+    expect(body).toContain("<v20:dmSenderRefNumber>SZ 1 &amp; 2</v20:dmSenderRefNumber>");
+    expect(body).toContain("<v20:dmToHands>JUDr. &lt;Test&gt;</v20:dmToHands>");
+    expect(body).toContain("<v20:dmPersonalDelivery>true</v20:dmPersonalDelivery>");
+    expect(body).toContain("<v20:dmAllowSubstDelivery>false</v20:dmAllowSubstDelivery>");
+    expect(body).toContain("<v20:dmLegalTitlePoint>c</v20:dmLegalTitlePoint>");
+    expect(body).toContain(`dmFileMetaType="main" dmFileDescr="main &amp; first.pdf"`);
+    expect(body).toContain(`dmFileMetaType="enclosure" dmFileDescr="priloha.pdf"`);
+    expect(body).toContain(`<v20:dmEncodedContent>${Buffer.from([37, 80, 68, 70]).toString("base64")}</v20:dmEncodedContent>`);
+  });
+
+  test("drops control characters that XML cannot carry", async () => {
+    const { client, requests } = clientFor(created);
+    await client.createMessage({ recipient: boxId("abc1234"), annotation: "a\u0000b\u0008c", files: [pdf()] });
+    expect(requests[0]?.body).toContain("<v20:dmAnnotation>abc</v20:dmAnnotation>");
+  });
+
+  test("validates input before sending", async () => {
+    const { client, requests } = clientFor(created);
+    const base = { recipient: boxId("abc1234"), annotation: "ok", files: [pdf()] };
+    const kinds = await Promise.all([
+      failureOf(() => client.createMessage({ ...base, annotation: "" })),
+      failureOf(() => client.createMessage({ ...base, annotation: "x".repeat(256) })),
+      failureOf(() => client.createMessage({ ...base, files: [] })),
+      failureOf(() => client.createMessage({ ...base, files: [pdf("malware.exe")] })),
+      failureOf(() => client.createMessage({ ...base, files: [{ ...pdf(), mimeType: "not a mime" }] })),
+      failureOf(() => client.createMessage({ ...base, files: [{ ...pdf(), bytes: new Uint8Array(21 * 1024 * 1024) }] })),
+    ]);
+    expect(kinds.map((error) => error.kind)).toEqual(Array(6).fill("invalid_input"));
+    expect(requests).toHaveLength(0);
+  });
+
+  test("a response without dmID is malformed", async () => {
+    const { client } = clientFor(() => ok(soapOk("CreateMessage", "")));
+    expect((await failureOf(() => client.createMessage({ recipient: boxId("abc1234"), annotation: "x", files: [pdf()] }))).kind).toBe(
+      "malformed_response",
+    );
+  });
+});
+
+describe("identifiers", () => {
+  test("data box ids are 7 lowercase alphanumerics", () => {
+    expect(String(parseDataBoxId(" abc1234 "))).toBe("abc1234");
+    for (const bad of ["ABC1234", "abc123", "abc12345", "abc-123", ""]) expect(parseDataBoxId(bad)).toBeNull();
+  });
+
+  test("message ids are digits", () => {
+    expect(String(parseMessageId(12345))).toBe("12345");
+    expect(String(parseMessageId("0042"))).toBe("0042");
+    for (const bad of ["", "12a", "-1", "1 2"]) expect(parseMessageId(bad)).toBeNull();
+    expect(parseMessageId(-3)).toBeNull();
+  });
+});
