@@ -60,6 +60,17 @@ button.lw-pripad-tile-button:hover { transform: translateY(-2px); border-color: 
 .lw-pripad-phase-row > .lw-dnes-pill { margin: 0; padding: 1px 8px; font-size: 11px; }
 .lw-pripad-next { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--lw-text-secondary); }
 .lw-pripad-next svg { flex: none; color: var(--td-gold); }
+/* Úprava fázy a ďalšieho kroku priamo v dlaždici: ceruzka vpravo hore, potom dve polia a Uložiť/Zrušiť. */
+.lw-pripad .lw-pripad-stage { position: relative; }
+.lw-pripad-stage-edit { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: var(--lw-text-tertiary); cursor: pointer; opacity: 0.7; transition: opacity 160ms var(--td-ease), color 160ms var(--td-ease), background 160ms var(--td-ease); }
+.lw-pripad-stage:hover .lw-pripad-stage-edit, .lw-pripad-stage-edit:focus-visible { opacity: 1; }
+.lw-pripad-stage-edit:hover { color: var(--lw-text-primary); background: color-mix(in srgb, var(--td-gold) 14%, transparent); }
+.lw-pripad-stage[data-lawoss-tile] > .lw-dnes-tile-label { padding-right: 28px; }
+.lw-pripad-stage-form { display: grid; gap: 8px; min-width: 0; }
+.lw-pripad-stage-field { display: grid; gap: 3px; min-width: 0; font-size: 12px; color: var(--lw-text-secondary); }
+.lw-pripad-stage-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.lw-pripad-stage-error { font-size: 12px; color: var(--td-hot); }
+@media (prefers-reduced-motion: reduce) { .lw-pripad-stage-edit { transition: none; } }
 .lw-dnes-pill[data-tone="green"] { background: color-mix(in srgb, var(--dn-green) 15%, transparent); color: var(--dn-green); }
 .lw-dnes-pill[data-tone="gold"] { background: color-mix(in srgb, var(--td-gold) 15%, transparent); color: var(--td-gold-hi); }
 

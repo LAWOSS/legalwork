@@ -358,8 +358,14 @@ function taskItems(ctx: Ctx, includeDone: boolean): ViewItem[] {
   }).sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999"));
 }
 
+/** Popisky ručných riadkov `_STATUS.md`, ktoré prehľad číta (zápis z appky ich používa tiež). */
+export const MANUAL_STATUS_LABELS = {
+  phase: ["Fáza", "Fáze", "Phase"],
+  next_step: ["Ďalší krok", "Další krok", "Next step", "Nächster Schritt"],
+} as const satisfies Record<"phase" | "next_step", readonly string[]>;
+
 /** Text riadku `> **Fáza:** …` z ručnej časti `_STATUS.md`; prázdna šablóna je neevidovaná. */
-function manualLine(content: string, labels: readonly string[]): string | undefined {
+export function manualLine(content: string, labels: readonly string[]): string | undefined {
   for (const line of content.split("\n")) {
     const m = /^\s*>?\s*\*\*([^*:]+):\*\*\s*(.*)$/.exec(line);
     if (m && labels.some((l) => same(l, m[1] ?? ""))) return clean(m[2]);
@@ -464,8 +470,8 @@ function strip(ctx: Ctx): ViewSection[] {
   const unreadable = dates.filter((d) => d.flags?.includes("invalid"));
   return [
     section("status", status ? [{ key: "status", label: status, source: cardSource(ctx, "status") }] : [], { file: ctx.cardFile, field: "status" }),
-    section("phase", manualItem(ctx, "phase", ["Fáza", "Fáze", "Phase"]), { file: ctx.statusFile, section: "Fáza" }),
-    section("next_step", manualItem(ctx, "next_step", ["Ďalší krok", "Další krok", "Next step", "Nächster Schritt"]), { file: ctx.statusFile, section: "Ďalší krok" }),
+    section("phase", manualItem(ctx, "phase", MANUAL_STATUS_LABELS.phase), { file: ctx.statusFile, section: "Fáza" }),
+    section("next_step", manualItem(ctx, "next_step", MANUAL_STATUS_LABELS.next_step), { file: ctx.statusFile, section: "Ďalší krok" }),
     section("next_date", [...(next ? [next] : []), ...unreadable], { file: joinPath(ctx.input.path, "memory/"), field: "deadlines" }),
   ];
 }

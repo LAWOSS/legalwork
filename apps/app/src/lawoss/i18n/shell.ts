@@ -951,6 +951,8 @@ export const shellEn = {
   // Alfa 14: Prípad ako pasívny prehľad (spec-pripad.md).
   "lawoss.lite.pripad_stage": "Where the case stands",
   "lawoss.lite.pripad_phase_unrecorded": "phase not recorded",
+  "lawoss.lite.stage_edit": "Edit phase and next step",
+  "lawoss.lite.stage_save_failed": "The phase and next step could not be saved. The case may have changed in the meantime; reload it and try again.",
   "lawoss.lite.pripad_against": "against: {name}",
   "lawoss.lite.pripad_course": "Case history",
   "lawoss.lite.pripad_course_all": "Full history",
@@ -2019,6 +2021,8 @@ export const shellCs = {
   // Alfa 14: Prípad ako pasívny prehľad (spec-pripad.md).
   "lawoss.lite.pripad_stage": "Kde případ stojí",
   "lawoss.lite.pripad_phase_unrecorded": "fáze není evidována",
+  "lawoss.lite.stage_edit": "Upravit fázi a další krok",
+  "lawoss.lite.stage_save_failed": "Fázi a další krok se nepodařilo uložit. Případ se mohl mezitím změnit; načtěte jej znovu a zkuste to znovu.",
   "lawoss.lite.pripad_against": "proti: {name}",
   "lawoss.lite.pripad_course": "Průběh případu",
   "lawoss.lite.pripad_course_all": "Celý průběh",
@@ -3096,6 +3100,8 @@ export const shellSk = {
   // Alfa 14: Prípad ako pasívny prehľad (spec-pripad.md).
   "lawoss.lite.pripad_stage": "Kde prípad stojí",
   "lawoss.lite.pripad_phase_unrecorded": "fáza nie je evidovaná",
+  "lawoss.lite.stage_edit": "Upraviť fázu a ďalší krok",
+  "lawoss.lite.stage_save_failed": "Fázu a ďalší krok sa nepodarilo uložiť. Prípad sa mohol medzitým zmeniť; načítajte ho znova a skúste to znova.",
   "lawoss.lite.pripad_against": "proti: {name}",
   "lawoss.lite.pripad_course": "Priebeh prípadu",
   "lawoss.lite.pripad_course_all": "Celý priebeh",
@@ -4167,6 +4173,8 @@ export const shellDe = {
   // Alfa 14: Prípad ako pasívny prehľad (spec-pripad.md).
   "lawoss.lite.pripad_stage": "Stand des Falls",
   "lawoss.lite.pripad_phase_unrecorded": "Phase nicht erfasst",
+  "lawoss.lite.stage_edit": "Phase und nächsten Schritt bearbeiten",
+  "lawoss.lite.stage_save_failed": "Phase und nächster Schritt konnten nicht gespeichert werden. Der Fall wurde möglicherweise zwischenzeitlich geändert; laden Sie ihn neu und versuchen Sie es erneut.",
   "lawoss.lite.pripad_against": "gegen: {name}",
   "lawoss.lite.pripad_course": "Verlauf des Falls",
   "lawoss.lite.pripad_course_all": "Gesamter Verlauf",

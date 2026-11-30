@@ -140,7 +140,8 @@ describe("priebeh, lehoty a úlohy, čo vieme, strany", () => {
     const listed = listedOf([cockpit.deadlines.confirmed[0]!, ...cockpit.deadlines.candidates.filter((d) => d.recordId !== "W")]);
     const { rows, more } = matterRows(cockpit, listed, NOW, 5);
     expect(rows.map((r) => r.kind === "deadline" ? `${r.deadline.recordId}:${r.origin}` : `${r.task.id}${r.time ? `@${r.time}` : ""}`)).toEqual(["X:recorded", "T2", "I:instruction", "W:candidate", "T1@10:00"]);
-    expect(more).toBe(1);
+    // T3 (mimo okna) nemá riadok; T4 bez termínu je za datovanými, preto v „+N“.
+    expect(more).toBe(2);
     expect(rows[0]).toMatchObject({ daysLeft: null, tone: "red" });
     expect(rows.find((r) => r.kind === "deadline" && r.deadline.recordId === "I")).toMatchObject({ anchor: deadlineAnchor("I", addDays(NOW, 2)) });
     expect(deadlineOrigin({ basis: "instruction" }, true)).toBe("instruction");
