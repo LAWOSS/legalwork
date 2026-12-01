@@ -159,7 +159,9 @@ export default Plugin.define({
       editor.add(directTool(nativeTool(ctx, {
         name: "lawoss_ds_importovat",
         description: `Save one data message into a case as a new pending input: the signed ZFO, the delivery info, the attachments and zprava.md with the metadata, plus a row in the case's input register. A message already saved in that case is not saved twice; the existing input is returned. ${SIGNS_IN}`,
-        schema: importArgs, execute: importOne,
+        schema: importArgs,
+        save: [],
+        execute: importOne,
       })));
       editor.add(directTool(nativeTool(ctx, {
         name: "lawoss_ds_odeslat",

@@ -64,10 +64,12 @@ test("listing boxes asks no card; every tool that signs in to a box asks a card 
   expect(plugin.runtime.permissions).toEqual([]);
   await plugin.tool.lawoss_ds_zpravy?.execute({}, context);
   await plugin.tool.lawoss_ds_hledat?.execute({ dbId: "soud001" }, context);
+  await plugin.tool.lawoss_ds_importovat?.execute({ zprava: "9001" }, context);
   await plugin.tool.lawoss_ds_odeslat?.execute({ prijemce: "soud001", vec: "Žaloba", prilohy: ["04_Vystupy/zaloba.pdf"] }, context);
   expect(plugin.runtime.permissions).toMatchObject([
     { action: "lawoss_ds_zpravy", resources: ["*"], save: [] },
     { action: "lawoss_ds_hledat", resources: ["*"], save: [] },
+    { action: "lawoss_ds_importovat", resources: ["*"], save: [] },
     { action: "lawoss_ds_odeslat", resources: ["*"], save: [] },
   ]);
 });
