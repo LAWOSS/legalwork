@@ -16,7 +16,7 @@ Ak vám pomáha vlastný AI agent, dajte mu [postup pre agenta testera](tester-a
 
 ## 2. Stiahnutie appky
 
-Osobný odkaz z pozvánky ponúka hotový inštalátor pre váš systém. Stačí prehliadač. Na Macu vyberte súbor DMG pre Apple Silicon, na Windowse inštalátor EXE pre x64 alebo ARM64. Odkaz si nechajte pre seba. Aktuálna alfa pre pozvaných testerov zo zdrojového commitu `c5df2f60c` má na Macu verziu `@@MACVER@@` a na Windowse `@@WINVER@@`. Obsah appky je rovnaký, čísla sa líšia len poradím behov. Všetky tri inštalátory pochádzajú z alfa workflowov GitHub Actions a majú koncept vydania na GitHube. Na Macu má podpis ad hoc bez notarizácie a na Windowse je bez podpisu vydavateľa. Oproti predchádzajúcej alfe `bd7737a99` (Mac `0.2.1-alpha.27`, Windows `0.2.1-alpha.29`) pribudlo:
+Osobný odkaz z pozvánky ponúka hotový inštalátor pre váš systém. Stačí prehliadač. Na Macu vyberte súbor DMG pre Apple Silicon, na Windowse inštalátor EXE pre x64 alebo ARM64. Odkaz si nechajte pre seba. Aktuálna alfa pre pozvaných testerov zo zdrojového commitu `99e0aa593` má na Macu verziu `0.2.1-alpha.29.g99e0aa5` a na Windowse `0.2.1-alpha.31.g99e0aa5`. Obsah appky je rovnaký, čísla sa líšia len poradím behov. Inštalátory pre Windows pochádzajú z alfa workflowu GitHub Actions. Mac DMG bolo zostavené lokálne podľa toho istého postupu, lebo macOS runnery GitHubu boli 1. decembra 2026 nedostupné. Všetky tri majú koncept vydania na GitHube. Na Macu má podpis ad hoc bez notarizácie a na Windowse je bez podpisu vydavateľa. Oproti predchádzajúcej alfe `bd7737a99` (Mac `0.2.1-alpha.27`, Windows `0.2.1-alpha.29`) pribudlo:
 
 - **Prehľad klienta** ukazuje **Údaje o klientovi** z karty klienta (typ osoby, krajina, IČO, adresa, kto koná, kontakt, stav overenia). Údaje môžete doplniť ručne a tlačidlom **Overiť v registri** pripraviť overenie v chate klienta. Kartu zmení asistent až po vašom schválení.
 - **Karty prípadov podľa druhu veci.** Karta nepredpokladá spor ani sumu. Prázdny prípad má štítok **Zatiaľ nespracované** a na svojej stránke výzvu **Spracovať prípad**. Otvorené úlohy sú v jednom zozname, aj bez termínu.
@@ -104,7 +104,7 @@ Do hlásenia uveďte **Windows a architektúru, verziu, commit, SHA-256, výsled
 
 ### Kontroly pilotnej zostavy
 
-Tieto kontroly patria k zostave s úpravami z 25. a 26. novembra 2026 a s kontrolou podpisov v náhľade PDF. Obsahuje ich alfa z osobnej pozvánky zo zdrojového commitu `c5df2f60c` aj predchádzajúce `bd7737a99`, `f12658d76` a `a780d001c`. Staršia alfa `0.2.1-alpha.20.g875852c` ich nemá. Zapíšte verziu, pri vlastnom builde aj commit. Vyberte si riadok, ktorý skúšate. Podrobné návody k ovládaniu sú v [slovenčine](../lawoss/user-guide/sk/index.md) aj [češtine](../lawoss/user-guide/cs/index.md).
+Tieto kontroly patria k zostave s úpravami z 25. a 26. novembra 2026 a s kontrolou podpisov v náhľade PDF. Obsahuje ich alfa z osobnej pozvánky zo zdrojového commitu `99e0aa593` aj predchádzajúce `bd7737a99`, `f12658d76` a `a780d001c`. Staršia alfa `0.2.1-alpha.20.g875852c` ich nemá. Zapíšte verziu, pri vlastnom builde aj commit. Vyberte si riadok, ktorý skúšate. Podrobné návody k ovládaniu sú v [slovenčine](../lawoss/user-guide/sk/index.md) aj [češtine](../lawoss/user-guide/cs/index.md).
 
 | Čo vyskúšať na syntetických údajoch | Podľa čoho posúdiť výsledok |
 | --- | --- |
@@ -182,13 +182,13 @@ Postup akceptačného behu s kritériami PASS/FAIL je v [alfa akceptačnom proto
 
 ### Overenie konkrétneho desktop balíčka
 
-Inštalátory z osobnej pozvánky zo zdrojového commitu `c5df2f60c` si môžete overiť podľa tabuľky. Na macOS použite `shasum -a 256` s cestou k DMG, na Windowse príkaz PowerShellu `Get-FileHash` s cestou k EXE a prepínačom `-Algorithm SHA256`.
+Inštalátory z osobnej pozvánky zo zdrojového commitu `99e0aa593` si môžete overiť podľa tabuľky. Na macOS použite `shasum -a 256` s cestou k DMG, na Windowse príkaz PowerShellu `Get-FileHash` s cestou k EXE a prepínačom `-Algorithm SHA256`.
 
 | Inštalátor | Veľkosť v bajtoch | SHA-256 |
 | --- | ---: | --- |
-| `lawoss-mac-arm64-@@MACVER@@.dmg` | @@MACSIZE@@ | `@@MACSHA@@` |
-| `lawoss-win-x64-@@WINVER@@.exe` | @@X64SIZE@@ | `@@X64SHA@@` |
-| `lawoss-win-arm64-@@WINVER@@.exe` | @@ARMSIZE@@ | `@@ARMSHA@@` |
+| `lawoss-mac-arm64-0.2.1-alpha.29.g99e0aa5.dmg` | 858292476 | `ce83c403b6cf5de88c3e40525c86b59d6e8cd7927e4dd5aa7b6aca34338eb816` |
+| `lawoss-win-x64-0.2.1-alpha.31.g99e0aa5.exe` | 812340352 | `cdab4a4045a4e229f489a3505215ace0e6a8a6fb1bbbd366a581c5750a3a9d46` |
+| `lawoss-win-arm64-0.2.1-alpha.31.g99e0aa5.exe` | 768733973 | `adeba244ba5bd752fef726dcd2c80b99fc58d8b3f8da69e2f6d29ec87e0945a4` |
 
 V Nastaveniach → Debug prečítajte verziu, celý commit, kanál, target a stav identity.
 `unavailable` znamená nedoložený pôvod staršieho balíčka. SHA z iného checkoutu ho nenahrádza.
@@ -260,7 +260,7 @@ Potom v appke pripájajte klientov z kópie `dnes\02_OKF_kancelaria\Klienti`. Vo
 
 ### Build zo zdrojov
 
-Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtime. Ak si chcete zostaviť vlastný inštalátor, zdrojom aktuálnej alfy z pozvánky je [commit c5df2f60c](https://github.com/Omni-Legal-Products/lawoss/tree/c5df2f60cf6c5f67db4022d47b3c966391bc3218).
+Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtime. Ak si chcete zostaviť vlastný inštalátor, zdrojom aktuálnej alfy z pozvánky je [commit 99e0aa593](https://github.com/Omni-Legal-Products/lawoss/tree/99e0aa593265d5bdafaac2288e99ca7aeef8ca09).
 
 **Vlastná zostava cez GitHub Actions.** Vo svojom forku povoľte Actions a vytvorte vetvu z uvedeného commitu. V karte Actions vyberte [workflow macOS](../.github/workflows/alpha-macos-aarch64.yml) alebo [workflow Windows x64 a ARM64](../.github/workflows/alpha-windows-x64.yml) a v **Run workflow** vyberte túto vetvu. Pre macOS nastavte vo forku repository variable `MACOS_NOTARIZE=false`. Pre vlastný nepodpísaný build zvoľte `allow_unsigned_internal=true`, `draft=true` a základnú verziu `0.2.1`. Vo Windows workflowe ponechajte `publish=true`, aby vytvoril koncept vydania. Workflow pripraví engine zo zdrojov, zostaví sandbox runtime a zabalí aplikáciu. Po úspešnom behu nájdete svoje DMG alebo EXE v koncepte vydania vo vlastnom forku. Číslo alfy sa odvíja od poradového čísla vášho behu.
 
@@ -269,14 +269,14 @@ Predpripravené inštalátory z pozvánky obsahujú aplikáciu, engine aj runtim
 ```sh
 git clone https://github.com/Omni-Legal-Products/lawoss.git
 cd lawoss
-git switch --detach c5df2f60cf6c5f67db4022d47b3c966391bc3218
+git switch --detach 99e0aa593265d5bdafaac2288e99ca7aeef8ca09
 pnpm install --frozen-lockfile
 ```
 
 Pred buildom pripravte sandbox runtime pre cieľovú platformu podľa [sandbox workflowu](../.github/workflows/sandbox-runtime.yml). Rovnaký archív môžete počas jeho retencie stiahnuť cez `gh run download` po prihlásení do GitHubu. Napríklad pre Mac:
 
 ```sh
-gh run download 46650632905 -R Omni-Legal-Products/lawoss -n sandbox-runtime-darwin-arm64 -D .work/alpha-runtime
+gh run download 46630207030 -R Omni-Legal-Products/lawoss -n sandbox-runtime-darwin-arm64 -D .work/alpha-runtime
 mkdir -p apps/server/resources/agent-sandbox/runtime
 tar -xzf .work/alpha-runtime/sandbox-runtime.tgz -C apps/server/resources/agent-sandbox/runtime
 node scripts/sandbox/verify-runtime.mjs
@@ -285,7 +285,7 @@ pnpm --filter @legalwork/desktop build:electron
 CSC_IDENTITY_AUTO_DISCOVERY=false pnpm --dir apps/desktop exec electron-builder --config electron-builder.yml -c.mac.identity=- --mac --arm64 --publish never
 ```
 
-Na Windowse spustite príkazy v Git Bash, zvoľte beh `46650639036` a archív `sandbox-runtime-win32-x64` alebo `sandbox-runtime-win32-arm64` podľa vášho počítača. Po rozbalení, overení runtime a `build:electron` použite `pnpm --dir apps/desktop exec electron-builder --config electron-builder.yml --win --x64 --publish never` alebo zmeňte posledný prepínač architektúry na `--arm64`. Výstup je v `apps/desktop/dist-electron`. Prvá príprava enginu potrebuje sieť a používa [recept z repozitára](../packages/opencode-release/build/README.md).
+Na Windowse spustite príkazy v Git Bash, zvoľte beh `46666545338` a archív `sandbox-runtime-win32-x64` alebo `sandbox-runtime-win32-arm64` podľa vášho počítača. Po rozbalení, overení runtime a `build:electron` použite `pnpm --dir apps/desktop exec electron-builder --config electron-builder.yml --win --x64 --publish never` alebo zmeňte posledný prepínač architektúry na `--arm64`. Výstup je v `apps/desktop/dist-electron`. Prvá príprava enginu potrebuje sieť a používa [recept z repozitára](../packages/opencode-release/build/README.md).
 
 ### Hlásenie chýb pri vlastnom builde
 
