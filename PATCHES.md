@@ -1,5 +1,14 @@
 # LAWOSS downstream patches
 
+## Linux unit-tests: Node SQLite len s engine buildom (2026-12-01)
+
+Krok `Verify native server SQLite under Node` bežal na Linuxe vždy, keď job `unit-tests` bežal (`units=true`). Build servera však beží len pri `engine=true`. Tooling/workflow PR (napr. alfa Bun `no-cache`) tým pádom padá na chýbajúcom `apps/server/dist/server.js`.
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/ci-tests.yml` | `if` kroku SQLite: `runner.os == 'Linux' && needs.changes.outputs.engine == 'true'`. |
+| `scripts/ci/workflow-selection.test.mjs` | Assert rovnakého `if`. |
+
 ## Hárok XLSX s prefixom menného priestoru (2026-11-30)
 
 Živý test 30. 11. 2026: `Tabulka vypocet.xlsx` zo syntetickej sady (zapísaná cez openpyxl/lxml ako `<ns0:row>`, `<ns0:c>`, `<ns0:v>`) sa prečítala bez buniek, lebo výťah hľadal len `<row>`, `<c>`, `<v>` a `<si>` bez prefixu.
