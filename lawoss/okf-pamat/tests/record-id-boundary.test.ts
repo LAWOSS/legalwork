@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { newRecord } from "../src/index.ts";
 import { serializeRecord } from "../src/record.ts";
-import { applyRecordWrite, readStore, STANDING } from "../src/store.ts";
+import { applyRecordWrite, readStore } from "../src/store.ts";
+import type { Approval } from "../src/write.ts";
+
+const HOST: Approval = { by: "Test", at: "2026-12-01T10:00:00.000Z" };
 import { planWrite } from "../src/write.ts";
 import { runCli } from "../src/cli.ts";
 
@@ -17,7 +20,7 @@ for (const id of ["../outside", "..\\outside", "/absolute", "C:\\absolute", ".",
     const base = mkdtempSync(join(tmpdir(), "okf-id-"));
     t.after(() => rmSync(base, { recursive: true, force: true }));
     const dir = join(base, "matter");
-    assert.throws(() => applyRecordWrite(dir, planWrite(undefined, record(id), "Synthetic create"), STANDING), /ID/);
+    assert.throws(() => applyRecordWrite(dir, planWrite(undefined, record(id), "Synthetic create"), HOST), /ID/);
     assert.deepEqual(readdirSync(base), []);
   });
 }
@@ -29,7 +32,7 @@ for (const field of ["id", "before", "after"] as const) {
     const safe = record("Q-001");
     const diff = planWrite(safe, safe, "Synthetic update");
     const unsafe = field === "id" ? { ...diff, id: "../outside" } : { ...diff, [field]: record("../outside") };
-    assert.throws(() => applyRecordWrite(join(base, "matter"), unsafe, STANDING), /ID/);
+    assert.throws(() => applyRecordWrite(join(base, "matter"), unsafe, HOST), /ID/);
     assert.deepEqual(readdirSync(base), []);
   });
 }

@@ -10,6 +10,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, exist
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCli } from "../src/cli.ts";
+import { runAsHost } from "./host-write.ts";
 import { serializeRecord } from "../src/record.ts";
 import { newRecord, retrofitStatus, findOfficeDir, MEMORY_DIR, OFFICE_DIR, LEGACY_OFFICE_DIR, CONFIG_FILE, STATUS_FILE } from "../src/index.ts";
 import type { OkfRecord } from "../src/record.ts";
@@ -131,11 +132,11 @@ test("L3 zo spisu pod starou _kancelaria skonci v nej, nie v neexistujucom Offic
   const root = mkdtempSync(join(tmpdir(), "okf-office-legacy-"));
   const office = join(root, LEGACY_OFFICE_DIR);
   mkdirSync(join(office, MEMORY_DIR), { recursive: true });
-  writeFileSync(join(office, CONFIG_FILE), "client_path: AK/*/*\nstanding_authorization: VŘ\ngranted_at: 2026-09-01\nexpires_at: 2026-12-31\nscope: [L1, L3]\nreason: test\n");
+  writeFileSync(join(office, CONFIG_FILE), "client_path: AK/*/*\n");
   const spisDir = join(root, "AK", "N", "Novák", "vec");
   mkdirSync(join(spisDir, MEMORY_DIR), { recursive: true });
   const f = join(spisDir, "navrh.md"); writeFileSync(f, serializeRecord(rec("A-001", "authority", "Veta")));
-  const r = runCli(["write", spisDir, "--file", f, "--reason", "x", "--apply"]);
+  const r = runAsHost(["write", spisDir, "--file", f, "--reason", "x", "--apply"]);
   assert.equal(r.code, 0, r.out);
   assert.ok(readdirSync(join(office, MEMORY_DIR)).some((x) => x.startsWith("A-001-")));
   assert.ok(!existsSync(join(root, OFFICE_DIR)), "nový priečinok sa nezakladá potichu");
@@ -156,7 +157,7 @@ test("bez kancelarie ostava pramen v spise, ale CLI to povie nahlas", () => {
   const root = mkdtempSync(join(tmpdir(), "okf-no-office-"));
   const spisDir = join(root, "vec"); mkdirSync(join(spisDir, MEMORY_DIR), { recursive: true });
   const f = join(spisDir, "navrh.md"); writeFileSync(f, serializeRecord(rec("A-001", "authority", "Veta")));
-  const r = runCli(["write", spisDir, "--file", f, "--reason", "x", "--approve-as", "JUDr. Test", "--apply"]);
+  const r = runAsHost(["write", spisDir, "--file", f, "--reason", "x", "--approve-as", "JUDr. Test", "--apply"]);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /nenašla kancelária/);
   assert.ok(readdirSync(join(spisDir, MEMORY_DIR)).some((x) => x.startsWith("A-001-")));

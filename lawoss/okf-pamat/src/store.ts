@@ -15,7 +15,7 @@ import { parseRecord, parseFrontmatter, recordRevision, serializeRecord, type Fm
 import { renderStatus, retrofitStatus, type LinkResolver, type BlockName } from "./render.ts";
 import { validateStore } from "./validate.ts";
 import { authorize, assertHasSource, type Approval, type WriteDiff } from "./write.ts";
-import { readStandingAuthorization, covers, readClientPath, matchesClientPath, readNameLeakSeverity, ConfigReadError } from "./config.ts";
+import { readClientPath, matchesClientPath, readNameLeakSeverity, ConfigReadError } from "./config.ts";
 import { decodeText } from "./text-decode.ts";
 import { FILE_BYTE_LIMIT, readRegularFile, readTextFile, STORE_BYTE_LIMIT, STORE_FILE_LIMIT } from "./safe-read.ts";
 import { truthDigest, OKF_VERSION, type Jurisdiction } from "./schema.ts";
@@ -284,14 +284,11 @@ export function fileFor(store: Store, r: OkfRecord): string {
 export class LeakBlockedError extends Error {}
 
 /**
- * Výslovná žiadosť knižničného volajúceho konať pod trvalým poverením.
- *
- * Bez nej `undefined` znamená „bez schválenia" a brána do L1/L3 drží — aj keď
- * poverenie v konfigu je. Aplikácia, ktorá o poverení nevie, ho nesmie dostať
- * automaticky; musí si oň povedať. CLI si oň hovorí samo.
+ * Schválenie zápisu do L1/L3 alebo mazania. Odovzdáva ho len hostiteľ v procese,
+ * ktorý ho získal od človeka mimo dosahu agenta (koord. #115). Trvalé poverenie
+ * v `Office/okf.config` schválením nie je: ten súbor vie zapísať aj agent.
  */
-export const STANDING: unique symbol = Symbol("okf.standing-authorization");
-export type ApprovalInput = Approval | typeof STANDING | undefined;
+export type ApprovalInput = Approval | undefined;
 export class ConcurrentWriteError extends Error {}
 
 /**
@@ -351,27 +348,6 @@ function assertNoLeak(dir: string, after: OkfRecord): void {
   );
 }
 
-/** Zapíše návrh na disk — najprv však prejde bránami. */
-/**
- * Schválenie plynúce z trvalého poverenia advokáta v `Office/okf.config`.
- *
- * Nie je to obídenie brány — je to schválenie udelené vopred a písomne,
- * namiesto klikania pri každom zázname. Preto ide tou istou cestou ako ručné
- * a rovnako sa zapíše do append-only histórie záznamu.
- */
-export function standingApproval(
-  dir: string,
-  diff: WriteDiff,
-  today?: string,
-): Approval | undefined {
-  const auth = readStandingAuthorization(findOfficeDir(dir));
-  if (!auth || !covers(auth, diff, today)) return undefined;
-  return {
-    by: `${auth.by} (trvalé poverenie do ${auth.expiresAt})`,
-    at: new Date().toISOString(),
-  };
-}
-
 /** Shared mutex for canonical writers; callback must stay synchronous. */
 export function withRecordWriteLock<T>(dir: string, action: () => T): T {
   mkdirSync(dir, { recursive: true });
@@ -390,6 +366,8 @@ export function withRecordWriteLock<T>(dir: string, action: () => T): T {
 }
 
 /**
+ * Zapíše návrh na disk — najprv však prejde bránami.
+ *
  * @param leakScopeDir Spis, z ktorého zápis prichádza. Keď CLI smeruje L1/L3
  *   do kancelárie, `dir` je kancelária — ale jehly úniku musia prísť zo spisu
  *   a jeho klienta, inak by presmerovanie bránu oslepilo.
@@ -406,7 +384,7 @@ export function applyRecordWrite(
       throw new Error("Neplatné ID záznamu: použi písmená, číslice, pomlčku alebo podčiarkovník; ID nesmie byť cesta.");
     }
   }
-  authorize(diff, approval === STANDING ? standingApproval(dir, diff) : approval);
+  authorize(diff, approval);
   if (diff.after) assertNoLeak(leakScopeDir, diff.after);
   assertHasSource(diff.after);
   withRecordWriteLock(dir, () => {

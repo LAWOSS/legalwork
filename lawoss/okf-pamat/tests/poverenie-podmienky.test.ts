@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { runCli } from "../src/cli.ts";
 import { serializeRecord } from "../src/record.ts";
 import {
-  newRecord, validateStore, applyRecordWrite, planWrite, STANDING,
+  newRecord, validateStore, applyRecordWrite, planWrite,
   readStandingAuthorization, inspectStandingAuthorization, isIsoDate, readNameLeakSeverity,
   ApprovalRequiredError, LeakBlockedError, MEMORY_DIR, OFFICE_DIR, CONFIG_FILE,
 } from "../src/index.ts";
@@ -73,9 +73,11 @@ test("neexistujuci den a granted_at po expires_at poverenie zneplatnia", () => {
   assert.match(inspectStandingAuthorization(b.office).problem ?? "", /granted_at/);
 });
 
-test("platne poverenie ziadny nalez nedava", () => {
+test("#115: platne poverenie validate oznaci ako nepouzivane", () => {
   const { spis } = kancelaria(PLATNE);
-  assert.doesNotMatch(runCli(["validate", spis]).out, /STANDING_AUTH/);
+  const out = runCli(["validate", spis]).out;
+  assert.doesNotMatch(out, /STANDING_AUTH_INVALID/);
+  assert.match(out, /STANDING_AUTH_DISABLED/);
 });
 
 test("bez konfigu poverenia nie je co hlasit", () => {
@@ -93,17 +95,11 @@ test("kniznicne volanie bez vyslovnej ziadosti poverenie nedostane", () => {
   assert.equal(readdirSync(join(spis, MEMORY_DIR)).length, 0);
 });
 
-test("so STANDING kniznica pod poverenim zapise", () => {
+test("#115: ani platne poverenie kniznici bez schvalenia L1 nezapise", () => {
   const { spis } = kancelaria(PLATNE);
   const diff = planWrite(undefined, rec("L-001", "lesson", "Poučenie"), "x");
-  assert.doesNotThrow(() => applyRecordWrite(spis, diff, STANDING));
-  assert.equal(readdirSync(join(spis, MEMORY_DIR)).filter((f) => f.startsWith("L-001")).length, 1);
-});
-
-test("STANDING bez platneho poverenia zostava odmietnute", () => {
-  const { spis } = kancelaria(PLATNE.replace("2026-12-31", "2026-01-01"));
-  const diff = planWrite(undefined, rec("L-001", "lesson", "Poučenie"), "x");
-  assert.throws(() => applyRecordWrite(spis, diff, STANDING), ApprovalRequiredError);
+  assert.throws(() => applyRecordWrite(spis, diff, undefined), ApprovalRequiredError);
+  assert.equal(readdirSync(join(spis, MEMORY_DIR)).filter((f) => f.startsWith("L-001")).length, 0);
 });
 
 // --- G2.1 nečitateľný subjekt oslepuje bránu → zápis do L3 sa odmietne -----

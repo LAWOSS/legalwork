@@ -10,17 +10,12 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCli } from "../src/cli.ts";
+import { runAsHost } from "./host-write.ts";
 import { serializeRecord } from "../src/record.ts";
 import { newRecord, findOfficeDir, MEMORY_DIR, OFFICE_DIR, CONFIG_FILE } from "../src/index.ts";
 import type { OkfRecord } from "../src/record.ts";
 
-const POVERENIE = [
-  "standing_authorization: JUDr. Vojtěch Říha, Ph.D.",
-  "granted_at: 2026-09-19",
-  "expires_at: 2026-12-31",
-  "scope: [L1, L3]",
-  "reason: agentné vedenie spisov",
-].join("\n") + "\n";
+const POVERENIE = "# Kancelária bez trvalého poverenia: od koord. #115 zápis do L1/L3 schvaľuje hostiteľ (host-write.ts).\n";
 
 const D = "2026-09-19";
 
@@ -63,7 +58,7 @@ test("authority so statusom banned sa zapíše a validate nehlási UNKNOWN_VALUE
     status: "banned",
     source: "1 VSPH 1195/2024", verified_via: "mcp:slv", verified_at: D,
   });
-  const w = runCli(["write", dir, "--file", navrh(dir, p), "--reason", "test", "--apply"]);
+  const w = runAsHost(["write", dir, "--file", navrh(dir, p), "--reason", "test", "--apply"]);
   assert.equal(w.code, 0, w.out);
 
   const v = runCli(["validate", dir]);
@@ -97,7 +92,7 @@ test("preamble vypíše pravidlá, poučenia a ban-list; L2 obsah nie", () => {
   });
 
   for (const r of [pravidlo, poucenie, vec, pramen]) {
-    const res = runCli(["write", dir, "--file", navrh(dir, r), "--reason", "test", "--apply"]);
+    const res = runAsHost(["write", dir, "--file", navrh(dir, r), "--reason", "test", "--apply"]);
     assert.equal(res.code, 0, res.out);
   }
 

@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { runCli } from "../src/cli.ts";
+import { runAsHost } from "./host-write.ts";
 import { serializeRecord } from "../src/record.ts";
 import { readManualStatus } from "../src/manual-status.ts";
 import { statusSkeleton } from "../src/render.ts";
@@ -112,19 +113,19 @@ for (const [name, encode] of Object.entries(KODOVANIA)) {
     assert.equal(readConfiguredLawyerName(office), "JUDr. Vojtěch Říha, Ph.D.");
   });
 
-  test(`okf.config v ${name}: validate je čistý a write prejde na trvalé poverenie`, () => {
+  test(`okf.config v ${name}: validate prečíta poverenie, ohlási že sa nepoužíva, a write ho neuzná (#115)`, () => {
     const { root, spis } = kancelaria(encode(CRLF));
     const validate = runCli(["validate", spis]);
     assert.equal(validate.code, 0, validate.out);
-    assert.doesNotMatch(validate.out, /STANDING_AUTH/);
+    assert.doesNotMatch(validate.out, /STANDING_AUTH_INVALID/);
+    assert.match(validate.out, /STANDING_AUTH_DISABLED/);
     const write = runCli(["write", spis, "--file", navrh(spis, serializeRecord(poucenie())), "--reason", "z veci", "--apply"]);
-    assert.equal(write.code, 0, write.out);
-    assert.match(write.out, /trvalé poverenie do 2099-12-31/);
-    assert.equal(pocet(join(root, OFFICE_DIR)), 1);
+    assert.equal(write.code, 1, write.out);
+    assert.equal(pocet(join(root, OFFICE_DIR)), 0);
   });
 }
 
-test("nečitateľný okf.config: validate hlási STANDING_AUTH_INVALID, write chce --approve-as, nič nespadne", () => {
+test("nečitateľný okf.config: validate hlási STANDING_AUTH_INVALID, write chce schválenie, nič nespadne", () => {
   const { root, office, spis } = kancelaria(`${CRLF}Toto je poznámka bez dvojbodky\r\n`);
   assert.match(inspectStandingAuthorization(office).problem ?? "", /nedá prečítať/);
   assert.equal(readStandingAuthorization(office), undefined);
@@ -136,9 +137,9 @@ test("nečitateľný okf.config: validate hlási STANDING_AUTH_INVALID, write ch
   const file = navrh(spis, serializeRecord(poucenie()));
   const blocked = runCli(["write", spis, "--file", file, "--reason", "z veci", "--apply"]);
   assert.equal(blocked.code, 1, blocked.out);
-  assert.match(blocked.out, /--approve-as/);
+  assert.match(blocked.out, /schválenie advokáta/);
   assert.equal(pocet(join(root, OFFICE_DIR)), 0);
-  const approved = runCli(["write", spis, "--file", file, "--reason", "z veci", "--apply", "--approve-as", "Test Advokát"]);
+  const approved = runAsHost(["write", spis, "--file", file, "--reason", "z veci", "--apply"], "Test Advokát");
   assert.equal(approved.code, 0, approved.out);
 });
 
@@ -167,11 +168,11 @@ test("ANSI znak iba v komentári a v nepoužitom kľúči: poverenie, prah mien,
   assert.equal(readConfiguredLawyerName(office), "JUDr. Vojtěch Říha, Ph.D.");
   const validate = runCli(["validate", spis]);
   assert.equal(validate.code, 0, validate.out);
-  assert.doesNotMatch(validate.out, /STANDING_AUTH/);
+  assert.doesNotMatch(validate.out, /STANDING_AUTH_INVALID/);
+  assert.match(validate.out, /STANDING_AUTH_DISABLED/);
   const write = runCli(["write", spis, "--file", navrh(spis, serializeRecord(poucenie())), "--reason", "z veci", "--apply"]);
-  assert.equal(write.code, 0, write.out);
-  assert.match(write.out, /trvalé poverenie do 2099-12-31/);
-  assert.equal(pocet(join(root, OFFICE_DIR)), 1);
+  assert.equal(write.code, 1, write.out);
+  assert.equal(pocet(join(root, OFFICE_DIR)), 0);
 });
 
 test("ANSI v reason a scope bez standing_authorization: nie je to poverenie, validate nič nehlási", () => {
@@ -398,7 +399,9 @@ test("zbalené okf-memory.js prečíta okf.config v UTF-16LE", () => {
   const result = spawnSync(process.execPath, [bundle, "validate", spis], { encoding: "utf8" });
   assert.equal(result.stderr, "");
   assert.equal(result.status, 0, result.stdout);
-  assert.match(result.stdout, /OK — pamäť je konzistentná/);
+  // Poverenie sa prečítalo (inak by bolo INVALID), od #115 sa však nepoužíva.
+  assert.doesNotMatch(result.stdout, /STANDING_AUTH_INVALID/);
+  assert.match(result.stdout, /STANDING_AUTH_DISABLED/);
 });
 
 // --- skutočný Windows PowerShell 5.1 -----------------------------------------
@@ -411,10 +414,11 @@ test("Windows PowerShell 5.1: okf.config cez Set-Content -Encoding UTF8, Out-Fil
     assert.equal(readStandingAuthorization(office)?.by, "JUDr. Vojtěch Říha, Ph.D.", how);
     const validate = runCli(["validate", spis]);
     assert.equal(validate.code, 0, `${how}: ${validate.out}`);
-    assert.doesNotMatch(validate.out, /STANDING_AUTH/);
+    assert.doesNotMatch(validate.out, /STANDING_AUTH_INVALID/);
+    assert.match(validate.out, /STANDING_AUTH_DISABLED/);
     const write = runCli(["write", spis, "--file", navrh(spis, serializeRecord(poucenie())), "--reason", "z veci", "--apply"]);
-    assert.equal(write.code, 0, `${how}: ${write.out}`);
-    assert.equal(pocet(join(root, OFFICE_DIR)), 1);
+    assert.equal(write.code, 1, `${how}: ${write.out}`);
+    assert.equal(pocet(join(root, OFFICE_DIR)), 0);
   }
   // `Set-Content` bez -Encoding píše ANSI: diakritika v mene sa nesmie dostať do podpisu poškodená.
   const { office } = kancelaria("");

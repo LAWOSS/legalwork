@@ -21,8 +21,8 @@ záznamu, `matter` ako pri čítaní. Nástroj pripraví ten istý náhľad ako 
 uvidí jednu kartu so zapisovaným textom a súborom a až po schválení sa zapíše tým istým kódom. Ak
 kartu zamietne, nič sa nezapísalo; nezopakuj ju hneď. Nástroj zapisuje len záznam vrstvy L2 v spise
 alebo, so `scope: "client"`, záznam L2 na úrovni klienta (`subject`, `screening`, `client_note`);
-L1/L3, mazanie a ostatné príkazy (`init`, `sync`, `retrofit`, `workspace-save`, `validate`, `aml`) idú
-cez CLI a jeho schválenie.
+Ostatné príkazy (`init`, `sync`, `retrofit`, `workspace-save`, `validate`, `aml`) idú cez CLI.
+Záznam L1/L3 a mazanie agent nezapíše ani cez CLI: priprav náhľad a ukáž ho advokátovi.
 
 **Poznámka pre celého klienta.** Čo platí pre klienta bez ohľadu na prípad (napr. „komunikovať len
 e-mailom, nie telefonicky“), zapíš `lawoss_memory_write` so `scope: "client"` ako záznam typu
@@ -56,7 +56,7 @@ V aplikácii LAWOSS je skill nainštalovaný do `.opencode/skills/okf-pamat/` aj
 ```
 node "<cesta k tomuto skillu>/resources/okf-memory.js" <príkaz> …
 ```
-Kancelária je priečinok `Office/` s `okf.config` (trvalé poverenie advokáta);
+Kancelária je priečinok `Office/` s `okf.config` (nastavenia kancelárie);
 `AK/<písmeno>/<klient>/Spisy/<vec>` je predvolený profil. Klienta určuje karta
 `client.md` / `klient.md` v nadradenom priečinku alebo `client_path` v konfigurácii.
 Skill aj CLI fungujú nad obyčajnými Markdown súbormi bez LAWOSS aj bez Obsidianu. V LAWOSS
@@ -355,7 +355,7 @@ Na ban-list (sekcia „Necitovať" v preambule) sa prameň dostane nastavením
 
 V LAWOSS zapíš záznam L2 nástrojom `lawoss_memory_write` (náhľad a schválenie sú jedna karta);
 záznam pre celého klienta so `scope: "client"`, lehotu z pokynu advokáta nástrojom `lawoss_memory_deadline`.
-Príkazy nižšie platia mimo LAWOSS a pre L1, L3 a mazanie.
+Príkazy nižšie platia mimo LAWOSS. Zápis do L1, L3 a mazanie CLI len navrhne.
 
 ```bash
 # Náhľad — vypíše diff a nič nezapíše
@@ -366,17 +366,15 @@ okf-memory write <spis> --file navrh.md --reason "…" --apply
 
 # Úprava existujúceho záznamu — revízia zachytená pred prípravou návrhu
 okf-memory write <spis> --file navrh.md --reason "…" --if-revision <sha256> --apply
-
-# Zápis do L1, L3 alebo mazanie — meno zadáva človek
-okf-memory write <spis> --file navrh.md --reason "…" --apply --approve-as "JUDr. …"
 ```
 
 > [!IMPORTANT]
-> **`Approval` si nikdy nekonštruuj sám.** Meno v `--approve-as` zadáva do príkazu
-> **človek**. Agent, ktorý si napíše `{ by: "agent" }`, bránu síce technicky prejde —
-> knižnica nevie rozlíšiť, kto ju volá. CLI zaznamená schválenie do histórie.
-> Zápisová cesta chráni jej existujúce riadky, priamy editor súborov však môže
-> ochranu obísť. Záznam mena nie je autentifikácia ani kryptografický podpis.
+> **Zápis do L1, L3 a mazanie schvaľuje advokát, nie agent.** CLI prepínač
+> `--approve-as` odmietne a trvalé poverenie v `okf.config` nepoužíva, lebo meno
+> v argumente aj súbor vie vyrobiť ktokoľvek, kto spúšťa príkazy. Návrh takého
+> zápisu priprav bez `--apply`, ukáž diff advokátovi a nezapisuj ho iným spôsobom
+> (editorom, `node -e`, kópiou CLI). Schválenie odovzdáva len hostiteľ, ktorý ho
+> získal od advokáta mimo dosahu agenta.
 
 Knižničné API (`planWrite` → `applyRecordWrite`) používaj iba na **čítanie diffu
 a prípravu návrhu**. Vlastný zápis nechaj CLI.
@@ -386,9 +384,9 @@ a prípravu návrhu**. Vlastný zápis nechaj CLI.
 - Meníš `## Truth` alebo vecné pole (`deadlines`, `due`, stav, zdroje, overenie…)?
   Pridaj v tom istom zápise riadok do `## History`, aktualizuj `updated` a skontroluj celý diff.
 - Históriu neprepisuj ani neskracuj. Iba pripájaj.
-- Zápis do **L1** alebo **L3** potrebuje platné schválenie alebo existujúce trvalé
-  poverenie, ktoré ho pokrýva. **Mazanie** potrebuje výslovné schválenie človeka.
-  Trvalé poverenie neoprávňuje agenta potvrdiť obsah ani lehotu ako overenú človekom.
+- Zápis do **L1** alebo **L3** a **mazanie** potrebujú schválenie advokáta, ktoré
+  agent neodovzdá: CLI ho len navrhne. Agent nikdy nepotvrdí obsah ani lehotu ako
+  overenú človekom.
 - **AML údaje patria k `klient.md`, nie do spisu.** Identifikácia sa robí raz pri vzniku
   obchodného vzťahu a archivuje 10 rokov od jeho skončenia (§ 16), nie od skončenia kauzy.
   Spis na subjekt odkazuje `[[S-001]]`; `readScope()` obe úrovne prečíta naraz.
@@ -478,8 +476,7 @@ Než skončíš, prejdi čo sa v session stalo a navrhni zápisy:
 
 1. zmena stavu veci → `matter` · taktická voľba → `decision` · nový termín → `deadlines` v príslušnom zázname
 2. návrhy priprav cez `okf-memory write <spis> --file <navrh.md> --reason "…"` **bez `--apply`** a ukáž diff; pri úprave pridaj `--if-revision` z aktuálneho čítania (v LAWOSS `lawoss_memory_write`, ktorý náhľad ukáže na karte)
-3. Nové, podložené poznatky L2 zapíš s `--apply` (v LAWOSS po schválení karty `lawoss_memory_write`) v rozsahu zadania; L1/L3 vyžaduje schválenie advokáta (`--approve-as`)
-   alebo platné trvalé poverenie, ktoré danú vrstvu pokrýva
+3. Nové, podložené poznatky L2 zapíš s `--apply` (v LAWOSS po schválení karty `lawoss_memory_write`) v rozsahu zadania; návrh L1/L3 len ukáž advokátovi, agent ho nezapíše
 4. ak advokát tvoj výstup v session prepísal, navrhni `lesson` — čo nabudúce inak
 
 Ak nevznikol nový poznatok ani zmena, nič neduplikuj a nevymýšľaj záznam len kvôli ukončeniu session.
