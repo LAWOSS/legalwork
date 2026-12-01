@@ -5,7 +5,8 @@ import { type XmlNode, childNode, field, parseXml } from "./xml.js";
 export function buildEnvelope(operation: string, innerXml: string): string {
   return (
     `<?xml version="1.0" encoding="UTF-8"?>` +
-    `<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:v20="${ISDS_NAMESPACE}">` +
+    `<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:v20="${ISDS_NAMESPACE}"` +
+    ` xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">` +
     `<soapenv:Header/><soapenv:Body><v20:${operation}>${innerXml}</v20:${operation}></soapenv:Body>` +
     `</soapenv:Envelope>`
   );
@@ -13,6 +14,11 @@ export function buildEnvelope(operation: string, innerXml: string): string {
 
 export function element(name: string, value: string): string {
   return `<v20:${name}>${value}</v20:${name}>`;
+}
+
+/** An element the schema requires but whose value is absent, as libisds sends it. */
+export function nil(name: string): string {
+  return `<v20:${name} xsi:nil="true"/>`;
 }
 
 export function parseResponse(operation: string, status: number, body: string): XmlNode {

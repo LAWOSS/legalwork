@@ -159,10 +159,21 @@ describe("listMessages", () => {
     });
     const body = requests[0]?.body ?? "";
     expect(requests[0]?.url).toEndWith("/DS/dx");
-    expect(body).toContain("<v20:dmFromTime>2026-01-01T00:00:00</v20:dmFromTime>");
-    expect(body).toContain("<v20:dmToTime>2026-03-31T23:59:59</v20:dmToTime>");
-    expect(body).toContain("<v20:dmOffset>1</v20:dmOffset>");
-    expect(body).toContain("<v20:dmLimit>2</v20:dmLimit>");
+    expect(body).toContain(
+      "<v20:GetListOfReceivedMessages><v20:dmFromTime>2026-01-01T00:00:00</v20:dmFromTime><v20:dmToTime>2026-03-31T23:59:59</v20:dmToTime>" +
+        `<v20:dmRecipientOrgUnitNum xsi:nil="true"/><v20:dmStatusFilter>-1</v20:dmStatusFilter><v20:dmOffset>1</v20:dmOffset>` +
+        "<v20:dmLimit>2</v20:dmLimit></v20:GetListOfReceivedMessages>",
+    );
+    expect(body).toContain(`xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"`);
+  });
+
+  test("sends every element of the list request in schema order, nil where a bound is absent", async () => {
+    const { client, requests } = clientFor(() => ok(soapOk("GetListOfSentMessages", "<p:dmRecords/>")));
+    await client.listMessages({ direction: "sent" });
+    expect(requests[0]?.body).toContain(
+      `<v20:GetListOfSentMessages><v20:dmFromTime xsi:nil="true"/><v20:dmToTime xsi:nil="true"/><v20:dmSenderOrgUnitNum xsi:nil="true"/>` +
+        "<v20:dmStatusFilter>-1</v20:dmStatusFilter><v20:dmOffset>1</v20:dmOffset><v20:dmLimit>100</v20:dmLimit></v20:GetListOfSentMessages>",
+    );
   });
 
   test("a single record and an empty list both normalise to arrays", async () => {
@@ -236,6 +247,14 @@ describe("findDataBox", () => {
     const { client, requests } = clientFor(() => ok(soapOk("FindDataBox", results, "dbStatus")));
     const boxes = await client.findDataBox({ name: `Firma <&> "x"`, type: "PO" });
     expect(requests[0]?.body).toContain("<v20:firmName>Firma &lt;&amp;&gt; &quot;x&quot;</v20:firmName>");
+    const nil = (...names: string[]) => names.map((name) => `<v20:${name} xsi:nil="true"/>`).join("");
+    expect(requests[0]?.body).toContain(
+      `<v20:FindDataBox><v20:dbOwnerInfo>${nil("dbID")}<v20:dbType>PO</v20:dbType>${nil("ic", "pnFirstName", "pnMiddleName", "pnLastName", "pnLastNameAtBirth")}` +
+        `<v20:firmName>Firma &lt;&amp;&gt; &quot;x&quot;</v20:firmName>` +
+        nil("biDate", "biCity", "biCounty", "biState", "adCity", "adStreet", "adNumberInStreet", "adNumberInMunicipality", "adZipCode", "adState",
+          "nationality", "email", "telNumber", "identifier", "registryCode", "dbState", "dbEffectiveOVM", "dbOpenAddressing") +
+        "</v20:dbOwnerInfo></v20:FindDataBox>",
+    );
     expect(requests[0]?.body).not.toContain("<&>");
     expect(boxes.map((box) => ({ ...box, id: String(box.id) }))).toEqual([
       { id: "abc1234", name: "Firma & syn s.r.o.", ic: "12345678", type: "PO", state: "1", effectiveOvm: false, address: "Testovaci 5, Praha, 11000" },

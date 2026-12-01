@@ -3,7 +3,7 @@ import type { OperationName } from "./endpoints.js";
 import { fail } from "./errors.js";
 import { type DataBoxId, type MessageId, isDataBoxId, parseMessageId } from "./ids.js";
 import { type MessageEnvelope, readEnvelope } from "./model.js";
-import { element } from "./soap.js";
+import { element, nil } from "./soap.js";
 import { hasUnsafeText } from "./text.js";
 import { type XmlNode, childNode, childNodes, field, fieldFrom, xmlText } from "./xml.js";
 
@@ -15,6 +15,7 @@ const invalid = (message: string): never => fail({ kind: "invalid_input", messag
 
 const text = (name: string, value: string) => element(name, xmlText(value));
 const optionalText = (name: string, value: string | undefined) => (value === undefined || value === "" ? "" : text(name, value));
+const textOrNil = (name: string, value: string | undefined) => (value === undefined || value === "" ? nil(name) : text(name, value));
 const flag = (name: string, value: boolean | undefined) => (value === undefined ? "" : element(name, value ? "true" : "false"));
 
 function requireMessageId(id: MessageId): string {
@@ -65,10 +66,12 @@ export async function listMessages(call: Call, input: ListMessagesInput): Promis
 
   const from = dateTimeBound(input.from, "from", false);
   const to = dateTimeBound(input.to, "to", true);
-  // dmOffset is 1-based on the wire; the public offset counts skipped records.
+  // Every element of tListOfFReceivedInput / tListOfSentInput, in schema order. dmOffset is 1-based on the
+  // wire; the public offset counts skipped records.
   const inner =
-    (from === undefined ? "" : text("dmFromTime", from)) +
-    (to === undefined ? "" : text("dmToTime", to)) +
+    textOrNil("dmFromTime", from) +
+    textOrNil("dmToTime", to) +
+    nil(input.direction === "received" ? "dmRecipientOrgUnitNum" : "dmSenderOrgUnitNum") +
     element("dmStatusFilter", "-1") +
     element("dmOffset", String(offset + 1)) +
     element("dmLimit", String(limit));
@@ -140,18 +143,19 @@ function readBox(owner: XmlNode | undefined): DataBoxInfo {
   };
 }
 
+/** Every child of tDbOwnerInfo in schema order; FindDataBox sends all of them, nil when not searched for. */
+const OWNER_INFO_FIELDS = [
+  "dbID", "dbType", "ic", "pnFirstName", "pnMiddleName", "pnLastName", "pnLastNameAtBirth", "firmName", "biDate", "biCity", "biCounty",
+  "biState", "adCity", "adStreet", "adNumberInStreet", "adNumberInMunicipality", "adZipCode", "adState", "nationality", "email",
+  "telNumber", "identifier", "registryCode", "dbState", "dbEffectiveOVM", "dbOpenAddressing",
+] as const;
+
 export async function findDataBox(call: Call, input: FindDataBoxInput): Promise<DataBoxInfo[]> {
   if (input.dbId === undefined && input.ic === undefined && input.name === undefined) {
     return invalid("findDataBox needs at least one of dbId, ic or name");
   }
-  // Child order follows the dbOwnerInfo schema sequence.
-  const inner = element(
-    "dbOwnerInfo",
-    optionalText("dbID", input.dbId) +
-      optionalText("dbType", input.type) +
-      optionalText("ic", input.ic) +
-      optionalText("firmName", input.name),
-  );
+  const given: Partial<Record<(typeof OWNER_INFO_FIELDS)[number], string>> = { dbID: input.dbId, dbType: input.type, ic: input.ic, firmName: input.name };
+  const inner = element("dbOwnerInfo", OWNER_INFO_FIELDS.map((name) => textOrNil(name, given[name])).join(""));
   const result = await call("FindDataBox", inner);
   return childNodes(childNode(result, "dbResults"), "dbOwnerInfo").map(readBox);
 }
