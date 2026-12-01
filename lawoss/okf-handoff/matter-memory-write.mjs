@@ -15,7 +15,7 @@ const shown = (value) => typeof value === "string" ? value : canonicalValue(valu
 /**
  * LAWOSS (N-A7-10, MČ 23. 10. 2026: zápis s kartou „čo a kam“): zápis jedného záznamu pamäte spisu
  * bez shellu a bez dočasného súboru v priečinku klienta. Ten istý kód ako `okf-memory write`
- * (`writeRecord`), v procese servera; bez `apply` iba náhľad. Meno schvaľujúceho (`--approve-as`)
+ * (`writeRecord`), v procese servera; bez `apply` iba náhľad. Schválenie (`approval`)
  * sem nikdy nejde: hostiteľ zapisuje len to, čo brána pustí bez neho. Hranicu klienta overí volajúci;
  * tu sa odmietne kancelária (jej pamäť čítajú všetci klienti) a priečinok bez karty veci.
  */
