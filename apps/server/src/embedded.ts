@@ -47,6 +47,7 @@ import { WIKI_AGENT_TICKET_ENV } from "./lawoss/engine-agent-contract.js";
 // 🟡 LAWOSS: na Windows relative() medzi diskami vráti absolútnu cestu bez "..".
 import { isPathWithin } from "./lawoss/path-within.js";
 import { restoreClientsFromHost } from "./lawoss/server-config-recovery.js"; // 🟡 LAWOSS #553
+import { type VaultKeyProtector, setVaultKeyProtector } from "./lawoss/vault-key.js"; // 🟡 LAWOSS
 
 export type HostWorkspaceAppFilesPolicy = {
   path: string;
@@ -66,6 +67,8 @@ export type EmbeddedServerOptions = CliArgs & {
   /** Host-resolved bundled SDK location, including the desktop development build. */
   opencodeSdkDirectory?: string;
   decryptLegacyConnectorSecrets?: ServerConfig["decryptLegacyConnectorSecrets"];
+  /** 🟡 LAWOSS: host OS key store (Electron safeStorage) that seals the vault keys. Host-only. */
+  vaultKeyProtector?: VaultKeyProtector;
   /** Fallback only; explicit CLI, environment and file approval settings take precedence. */
   defaultApprovalMode?: ServerConfig["approval"]["mode"];
   /** Host-owned approval presentation for manual mode. */
@@ -129,6 +132,7 @@ export type EmbeddedServerHandle = {
 };
 
 export async function startEmbeddedServer(options: EmbeddedServerOptions): Promise<EmbeddedServerHandle> {
+  if (options.vaultKeyProtector) setVaultKeyProtector(options.vaultKeyProtector); // 🟡 LAWOSS
   const config = await resolveServerConfig(options, { approvalMode: options.defaultApprovalMode });
   if (options.workspaces.length && options.hostWorkspaces) {
     const { buildWorkspaceInfos } = await import("./workspaces.js");

@@ -1,10 +1,11 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { ApiError } from "../../errors.js";
 import { StorageStore } from "../store.js";
 import type { ServerConfig } from "../../types.js";
+import { VaultKeyUnavailable, settleVaultKey, vaultKey } from "../../lawoss/vault-key.js";
 
 const credential = z.object({ accessToken: z.string(), refreshToken: z.string(), expiresAt: z.number() });
 export type Credential = z.infer<typeof credential>;
@@ -21,9 +22,11 @@ export async function vaultLock<T>(key: string, operation: () => Promise<T>): Pr
   locks.set(key, pending);
   try { return await pending; } finally { if (locks.get(key) === pending) locks.delete(key); }
 }
+const AAD = "legalwork-storage-oauth-v1";
 const vaultState = z.object({ version: z.literal(1), expected: z.boolean() }).strict();
 const absent = (error: unknown) => error instanceof Error && "code" in error && error.code === "ENOENT";
 const unreadable = () => new ApiError(500, "storage_signin_unreadable", "Saved sign-ins could not be opened. Restore the app encryption key before reconnecting.");
+const keyFailure = (error: unknown): never => { throw error instanceof VaultKeyUnavailable ? unreadable() : error; };
 export function oauthVaultPath(config: Pick<ServerConfig, "configPath">) {
   return join(dirname(new StorageStore(config).path), "storage-oauth.vault");
 }
@@ -64,16 +67,11 @@ export class OAuthVault {
     return names;
   }
   private async key(create = true) {
-    if (process.env.LEGALWORK_ENCRYPTION_KEY)
-      return createHash("sha256").update(process.env.LEGALWORK_ENCRYPTION_KEY).digest();
-    const path = `${this.path}.key`;
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-    try { return await readFile(path); } catch (error) { if (!absent(error)) throw error; if (!create) throw unreadable(); }
-    try { await writeFile(path, randomBytes(32), { flag: "wx", mode: 0o600 }); }
-    catch (error) { if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error; }
-    return readFile(path);
+    // 🟡 LAWOSS: kľúč trezoru zapečatený v Kľúčenke (lawoss/vault-key.ts)
+    return vaultKey(this.path, AAD, { create }).catch(keyFailure);
   }
   private async all(): Promise<z.infer<typeof records>> {
+    await settleVaultKey(this.path, AAD).catch(keyFailure); // 🟡 LAWOSS
     let data: Buffer;
     try { data = await readFile(this.path); } catch (error) {
       if (!absent(error)) throw error;
@@ -83,7 +81,7 @@ export class OAuthVault {
     try {
       if (data.length < 28) throw unreadable();
       const decipher = createDecipheriv("aes-256-gcm", await this.key(false), data.subarray(0, 12));
-      decipher.setAAD(Buffer.from("legalwork-storage-oauth-v1"));
+      decipher.setAAD(Buffer.from(AAD));
       decipher.setAuthTag(data.subarray(12, 28));
       return records.parse(JSON.parse(Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString()));
     } catch {
@@ -113,7 +111,7 @@ export class OAuthVault {
       if (value !== undefined) all[id] = schema.parse(value); else delete all[id];
       const iv = randomBytes(12);
       const cipher = createCipheriv("aes-256-gcm", await this.key(), iv);
-      cipher.setAAD(Buffer.from("legalwork-storage-oauth-v1"));
+      cipher.setAAD(Buffer.from(AAD));
       const ciphertext = Buffer.concat([cipher.update(JSON.stringify(all)), cipher.final()]);
       const temporary = `${this.path}.${randomUUID()}.tmp`;
       try {
