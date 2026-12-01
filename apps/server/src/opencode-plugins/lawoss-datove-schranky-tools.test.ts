@@ -57,17 +57,27 @@ test("the text for the model is fixed and says when not to read or send", async 
   expect(DATA_BOX_SYSTEM).not.toMatch(/\d{4}-\d{2}-\d{2}/);
 });
 
-test("listing boxes asks no card; reading tools ask a rememberable one; sending asks one that cannot be remembered", async () => {
+test("listing boxes asks no card; every tool that signs in to a box asks a card that cannot be remembered", async () => {
   server();
   const plugin = await lawossNativePlugin(DataBoxTools, context);
   await plugin.tool.lawoss_ds_schranky?.execute({}, context);
   expect(plugin.runtime.permissions).toEqual([]);
   await plugin.tool.lawoss_ds_zpravy?.execute({}, context);
+  await plugin.tool.lawoss_ds_hledat?.execute({ dbId: "soud001" }, context);
   await plugin.tool.lawoss_ds_odeslat?.execute({ prijemce: "soud001", vec: "Žaloba", prilohy: ["04_Vystupy/zaloba.pdf"] }, context);
   expect(plugin.runtime.permissions).toMatchObject([
-    { action: "lawoss_ds_zpravy", resources: ["*"], save: ["*"] },
+    { action: "lawoss_ds_zpravy", resources: ["*"], save: [] },
+    { action: "lawoss_ds_hledat", resources: ["*"], save: [] },
     { action: "lawoss_ds_odeslat", resources: ["*"], save: [] },
   ]);
+});
+
+test("each tool that signs in to a box says that signing in delivers waiting messages", async () => {
+  const plugin = await lawossNativePlugin(DataBoxTools);
+  for (const name of ["lawoss_ds_zpravy", "lawoss_ds_hledat", "lawoss_ds_importovat", "lawoss_ds_odeslat"]) {
+    expect(plugin.tool[name]?.description).toContain("Signs in to the data box, which delivers the messages waiting there (§ 17(3) Act 300/2008) and starts their deadlines");
+  }
+  expect(plugin.tool.lawoss_ds_schranky?.description).toContain("does not sign in");
 });
 
 test("each tool calls its route of this chat's client, with the only connected box and paths made absolute", async () => {

@@ -129,6 +129,7 @@ export function decisionText(account: DataBoxAccount, message: PreparedMessage):
       ...optional("Vaše sp. zn.", refs.recipientIdent),
       ...optional("K rukám", refs.toHands),
       `Do vlastních rukou: ${message.flags.personalDelivery ? "ano" : "ne"}`,
+      `Ověření příjemce se už přihlásilo do schránky „${plain(account.label)}“; přihlášení doručuje zprávy, které v ní čekají.`,
       `Přílohy (${message.attachments.length}, celkem ${kilobytes(total)}): ${message.attachments.map((file) => plain(file.name)).join(", ")}`,
       "Odeslání nelze vzít zpět.",
     ].join("\n"),

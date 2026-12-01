@@ -2,7 +2,8 @@
  * LAWOSS: nástroje agenta pre datové schránky (ISDS). Plugin len volá server (`lawoss/datove-schranky/routes.ts`):
  * prihlasovacie údaje, SOAP aj odoslanie ostávajú na serveri a engine heslo nikdy nevidí.
  *
- * Odoslanie má `save: []` (súhlas na karte enginu sa nedá zapamätať), ale poistkou nie je karta: server pred
+ * Čítanie, hľadanie aj odoslanie majú `save: []`: prihlásenie do schránky doručuje čakajúce zprávy (§ 17 odst. 3
+ * z. č. 300/2008 Sb.), preto sa súhlas na karte enginu nedá zapamätať. Poistkou odoslania nie je karta: server pred
  * `CreateMessage` vždy otvorí natívny dialóg hostiteľa viazaný na príjemcu, vec a obsah príloh. V režime YOLO
  * karta enginu odpadne, natívny dialóg nie.
  *
@@ -57,6 +58,9 @@ const sendArgs = z.object({
   k_rukam: reference("To the hands of."),
   do_vlastnich_rukou: z.boolean().optional().describe("Personal delivery."),
 });
+
+/** § 17 odst. 3 z. č. 300/2008 Sb.: a document is delivered when an authorised person signs in to the box. */
+const SIGNS_IN = "Signs in to the data box, which delivers the messages waiting there (§ 17(3) Act 300/2008) and starts their deadlines; use only when the lawyer asked.";
 
 const refusedText = (answer: Extract<ServerAnswer, { ok: false }>, nothing: string) =>
   JSON.stringify({ done: false, code: answer.code, error: answer.message || `The server refused the request (${answer.status}).`, note: nothing });
@@ -139,22 +143,27 @@ export default Plugin.define({
       })));
       editor.add(directTool(nativeTool(ctx, {
         name: "lawoss_ds_zpravy",
-        description: "List received or sent messages of a data box (id, subject, sender, recipient, times, state). Signs in to the box, which can make waiting messages legally delivered: use only when the lawyer asked. Follow nextOffset until null.",
-        schema: listArgs, execute: listMessages,
+        description: `List received or sent messages of a data box (id, subject, sender, recipient, times, state). ${SIGNS_IN} Follow nextOffset until null.`,
+        schema: listArgs,
+        // Each sign-in can deliver messages, so the lawyer approves every one.
+        save: [],
+        execute: listMessages,
       })));
       editor.add(directTool(nativeTool(ctx, {
         name: "lawoss_ds_hledat",
-        description: "Find a data box by its id, IČO or name, to verify a recipient before sending. Give at least one of dbId, ic, nazev.",
-        schema: findArgs, execute: findBox,
+        description: `Find a data box by its id, IČO or name, to verify a recipient before sending. Give at least one of dbId, ic, nazev. ${SIGNS_IN}`,
+        schema: findArgs,
+        save: [],
+        execute: findBox,
       })));
       editor.add(directTool(nativeTool(ctx, {
         name: "lawoss_ds_importovat",
-        description: "Save one data message into a case as a new pending input: the signed ZFO, the delivery info, the attachments and zprava.md with the metadata, plus a row in the case's input register. A message already saved in that case is not saved twice; the existing input is returned.",
+        description: `Save one data message into a case as a new pending input: the signed ZFO, the delivery info, the attachments and zprava.md with the metadata, plus a row in the case's input register. A message already saved in that case is not saved twice; the existing input is returned. ${SIGNS_IN}`,
         schema: importArgs, execute: importOne,
       })));
       editor.add(directTool(nativeTool(ctx, {
         name: "lawoss_ds_odeslat",
-        description: "Send a data message with files from this client's folder. Irreversible. The app asks the lawyer to confirm the recipient, subject and attachments in its own dialog, also in YOLO Mode; without that confirmation, or when sending is switched off for the box, nothing is sent. Never retry on your own.",
+        description: `Send a data message with files from this client's folder. Irreversible. The app asks the lawyer to confirm the recipient, subject and attachments in its own dialog, also in YOLO Mode; without that confirmation, or when sending is switched off for the box, nothing is sent. Never retry on your own. Preparing the message already verifies the recipient: ${SIGNS_IN}`,
         schema: sendArgs,
         // Sending is confirmed message by message; an approval of this card is never remembered.
         save: [],

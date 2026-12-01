@@ -57,6 +57,7 @@ test("the lawyer's native „Povolit“ sends exactly once and leaves a note and
   expect(h.dialogs[0]?.summary).toContain("soud001 – Okresní soud Syntetický");
   expect(h.dialogs[0]?.description).toContain("Věc: Žaloba o zaplacení");
   expect(h.dialogs[0]?.description).toContain("zaloba.pdf, plna-moc.pdf");
+  expect(h.dialogs[0]?.description).toContain("Ověření příjemce se už přihlásilo do schránky „Kancelář“; přihlášení doručuje zprávy, které v ní čekají.");
   const folder = join(h.clientDir, spis, "05_Komunikace");
   expect((await readdir(folder)).sort()).toEqual(["DS-TEST-odeslano-7001.md", "DS-TEST-odeslano-7001.zfo"]);
   const note = await readFile(join(folder, "DS-TEST-odeslano-7001.md"), "utf8");
