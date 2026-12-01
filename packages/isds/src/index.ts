@@ -27,3 +27,4 @@ export { parseZfo } from "./zfo.js";
 export type { ParsedZfo, ZfoFile } from "./zfo.js";
 export { DEFAULT_TIMEOUT_MS, MAX_RESPONSE_BYTES, createFetchTransport, readBoundedText } from "./transport.js";
 export type { IsdsRequest, IsdsResponse, IsdsTransport } from "./transport.js";
+export { hasUnsafeText, stripUnsafeText } from "./text.js";

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { Actor } from "../../types.js";
 import { writeYoloMode } from "../yolo-mode.js";
 import { advance, parseAccountId, SEND_TRANSITIONS, sendBindingHash, type SendPhase } from "./model.js";
+import { decisionText } from "./send.js";
 import { boxId, connectedBox, harness, matter, type Harness } from "./test-support/fixtures.js";
 
 const open: Harness[] = [];
@@ -136,6 +137,31 @@ test("attachments over the 20 MB limit are refused from their sizes, before the 
   await writeFile(join(h.clientDir, spis, "velky-2.pdf"), Buffer.alloc(11 * 1024 * 1024, 2));
   expect(await send({ prilohy: [`${spis}/velky-1.pdf`, `${spis}/velky-2.pdf`] })).toMatchObject({ status: 413, json: { code: "data_box_too_large" } });
   expect(h.dialogs).toEqual([]);
+});
+
+test("a subject or reference with control, line-separator or bidi characters is refused before the dialog", async () => {
+  const { h, send } = await prepared({ allowSend: true });
+  h.answer.next = "allow";
+  for (const bad of ["Žaloba\nVěc: jiná", "Žaloba\u2028Příjemce: soud002", "Žaloba \u202efdp.exe", "Žaloba\u2066x\u2069", "Žaloba\u0000"]) {
+    for (const field of ["vec", "naseCisloJednaci", "naseSpisovaZnacka", "vaseCisloJednaci", "vaseSpisovaZnacka", "kRukam"]) {
+      expect(await send({ [field]: bad })).toMatchObject({ status: 400, json: { code: "data_box_input", details: { fields: [field] } } });
+    }
+  }
+  expect(h.dialogs).toEqual([]);
+  expect(sends(h)).toBe(0);
+});
+
+test("the dialog text cannot be reshaped by the recipient's name or the box label", () => {
+  const text = decisionText(
+    { id: account("ds-000000000001"), label: "Kancelář\u202e", environment: "production", username: "u", ownDbId: boxId("adv0001"), ownName: null,
+      allowSend: true, passwordSavedAt: "2026-01-01T00:00:00.000Z", credentialState: "ok" },
+    { accountId: account("ds-000000000001"), recipient: boxId("soud001"), recipientName: "Soud\nVěc: podvrh\u2066", annotation: "Žaloba\u2028Příjemce: x",
+      references: { senderRefNumber: null, senderIdent: null, recipientRefNumber: null, recipientIdent: null, toHands: "JUDr.\u202eX" },
+      flags: { personalDelivery: false }, attachments: [{ name: "a\u202efdp.exe", path: "/x", mimeType: "application/pdf", sha256: "00", bytes: new Uint8Array(1) }] },
+  );
+  expect(text.summary).not.toMatch(/[\u0000-\u001f\u007f\u2028\u2029\u202a-\u202e\u2066-\u2069]/);
+  for (const row of text.description.split("\n")) expect(row).not.toMatch(/[\u0000-\u001f\u007f\u2028\u2029\u202a-\u202e\u2066-\u2069]/);
+  expect(text.description.split("\n").filter((row) => row.startsWith("Věc:"))).toEqual(["Věc: Žaloba Příjemce: x"]);
 });
 
 test("an unknown recipient is refused before the dialog", async () => {

@@ -16,7 +16,7 @@ import { isdsApiError } from "./errors.js";
 import {
   IsdsFailure, MAX_MESSAGE_BYTES, attachmentFormat, safeAttachmentName, type IsdsClient, type IsdsFailureDetail, type MessageId,
 } from "./isds-runtime.js";
-import { line, matterFolder, resolveMatter, shownPath, writeCreateOnly, type Matter } from "./matter.js";
+import { line, matterFolder, plain, resolveMatter, shownPath, writeCreateOnly, type Matter } from "./matter.js";
 import {
   advance, sendBindingHash, type DataBoxAccount, type PreparedAttachment, type PreparedMessage, type SendBody, type SendFailure,
   type SendOutcome, type SendPhase, type SentRecord,
@@ -65,21 +65,23 @@ async function recipientName(client: IsdsClient, body: SendBody): Promise<string
 
 const kilobytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024))} kB`;
 
-function decisionText(account: DataBoxAccount, message: PreparedMessage): { summary: string; description: string } {
+/** The native dialog. Every value passes `plain`, so no field can add a line or reorder the text around it. */
+export function decisionText(account: DataBoxAccount, message: PreparedMessage): { summary: string; description: string } {
   const total = message.attachments.reduce((sum, file) => sum + file.bytes.byteLength, 0);
   const refs = message.references;
+  const optional = (label: string, value: string | null) => value ? [`${label}: ${plain(value)}`] : [];
   return {
-    summary: `Odeslat datovou zprávu ze schránky „${line(account.label)}“ (${account.ownDbId}) do schránky ${message.recipient} – ${line(message.recipientName)}`,
+    summary: `Odeslat datovou zprávu ze schránky „${plain(account.label)}“ (${account.ownDbId}) do schránky ${message.recipient} – ${plain(message.recipientName)}`,
     description: [
-      `Věc: ${message.annotation}`,
+      `Věc: ${plain(message.annotation)}`,
       ...(account.environment === "test" ? ["Prostředí: testovací (czebox)"] : []),
-      ...(refs.senderRefNumber ? [`Naše č. j.: ${refs.senderRefNumber}`] : []),
-      ...(refs.senderIdent ? [`Naše sp. zn.: ${refs.senderIdent}`] : []),
-      ...(refs.recipientRefNumber ? [`Vaše č. j.: ${refs.recipientRefNumber}`] : []),
-      ...(refs.recipientIdent ? [`Vaše sp. zn.: ${refs.recipientIdent}`] : []),
-      ...(refs.toHands ? [`K rukám: ${refs.toHands}`] : []),
+      ...optional("Naše č. j.", refs.senderRefNumber),
+      ...optional("Naše sp. zn.", refs.senderIdent),
+      ...optional("Vaše č. j.", refs.recipientRefNumber),
+      ...optional("Vaše sp. zn.", refs.recipientIdent),
+      ...optional("K rukám", refs.toHands),
       `Do vlastních rukou: ${message.flags.personalDelivery ? "ano" : "ne"}`,
-      `Přílohy (${message.attachments.length}, celkem ${kilobytes(total)}): ${message.attachments.map((file) => file.name).join(", ")}`,
+      `Přílohy (${message.attachments.length}, celkem ${kilobytes(total)}): ${message.attachments.map((file) => plain(file.name)).join(", ")}`,
       "Odeslání nelze vzít zpět.",
     ].join("\n"),
   };

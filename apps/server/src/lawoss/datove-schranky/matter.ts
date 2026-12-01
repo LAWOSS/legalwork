@@ -3,6 +3,7 @@ import { lstat, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { ApiError } from "../../errors.js";
 import { resolveWorkspaceFilePath } from "../filesystem-boundary.js";
+import { stripUnsafeText } from "./isds-runtime.js";
 import { INBOX_FOLDERS, parseWorkingProfile, PROFILE_FILE } from "../input-register-runtime.js";
 
 /** Matters created before the working profile existed keep the historical intake folder (as `matter-intake.ts`). */
@@ -60,5 +61,8 @@ export async function writeCreateOnly(path: string, bytes: Uint8Array | string):
   }
 }
 
-/** One line of Markdown from text the other side wrote: no line breaks, control characters or table pipes. */
-export const line = (value: string | null | undefined): string => (value ?? "").replace(/[\u0000-\u001f\u007f|]+/g, " ").replace(/\s+/g, " ").trim() || "—";
+/** One line for a person to read from text someone else wrote: no line breaks, control or bidi characters. */
+export const plain = (value: string | null | undefined): string => stripUnsafeText(value ?? "").replace(/\s+/g, " ").trim() || "—";
+
+/** One line of Markdown: `plain` without table pipes. */
+export const line = (value: string | null | undefined): string => plain((value ?? "").replace(/\|/g, " "));

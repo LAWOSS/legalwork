@@ -286,10 +286,15 @@ describe("createMessage", () => {
     expect(body).toContain(`<v20:dmEncodedContent>${Buffer.from([37, 80, 68, 70]).toString("base64")}</v20:dmEncodedContent>`);
   });
 
-  test("drops control characters that XML cannot carry", async () => {
+  test("refuses control, line-separator and bidi characters in the subject and references instead of sending altered text", async () => {
     const { client, requests } = clientFor(created);
-    await client.createMessage({ recipient: boxId("abc1234"), annotation: "a\u0000b\u0008c", files: [pdf()] });
-    expect(requests[0]?.body).toContain("<v20:dmAnnotation>abc</v20:dmAnnotation>");
+    const base = { recipient: boxId("abc1234"), annotation: "ok", files: [pdf()] };
+    for (const bad of ["a\u0000b", "a\nb", "a\tb", "a\u007fb", "a\u2028b", "a\u2029b", "a\u202eb", "a\u2066b", "a\u2069b"]) {
+      for (const input of [{ annotation: bad }, { senderRefNumber: bad }, { senderIdent: bad }, { recipientRefNumber: bad }, { recipientIdent: bad }, { toHands: bad }]) {
+        expect((await failureOf(() => client.createMessage({ ...base, ...input }))).kind).toBe("invalid_input");
+      }
+    }
+    expect(requests).toHaveLength(0);
   });
 
   test("validates input before sending", async () => {

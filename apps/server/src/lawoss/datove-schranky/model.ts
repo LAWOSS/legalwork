@@ -7,7 +7,7 @@
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { parseDataBoxId, parseMessageId, type DataBoxId, type IsdsFailureDetail, type MessageId } from "./isds-runtime.js";
+import { hasUnsafeText, parseDataBoxId, parseMessageId, type DataBoxId, type IsdsFailureDetail, type MessageId } from "./isds-runtime.js";
 
 declare const accountIdBrand: unique symbol;
 export type DataBoxAccountId = string & { readonly [accountIdBrand]: true };
@@ -103,11 +103,13 @@ export const findQuerySchema = z.strictObject({
 const matterPath = z.string().max(4096);
 export const importBodySchema = z.strictObject({ spis: matterPath, smer: z.enum(["prijate", "odeslane"]).default("prijate") });
 
-const reference = z.string().trim().min(1).max(50).optional();
+/** Text shown in the native dialog and sent as is: one line, no characters that reorder or split it. */
+const singleLine = (max: number) => z.string().trim().min(1).max(max).refine((value) => !hasUnsafeText(value), { message: "Control or bidi characters" });
+const reference = singleLine(50).optional();
 export const sendBodySchema = z.strictObject({
   spis: matterPath,
   prijemce: dataBoxIdSchema,
-  vec: z.string().trim().min(1).max(255),
+  vec: singleLine(255),
   prilohy: z.array(z.string().min(1).max(4096)).min(1).max(50),
   naseCisloJednaci: reference,
   naseSpisovaZnacka: reference,

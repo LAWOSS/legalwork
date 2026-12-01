@@ -4,6 +4,7 @@ import { fail } from "./errors.js";
 import { type DataBoxId, type MessageId, isDataBoxId, parseMessageId } from "./ids.js";
 import { type MessageEnvelope, readEnvelope } from "./model.js";
 import { element } from "./soap.js";
+import { hasUnsafeText } from "./text.js";
 import { type XmlNode, childNode, childNodes, field, fieldFrom, xmlText } from "./xml.js";
 
 export type Call = (operation: OperationName, innerXml: string) => Promise<XmlNode>;
@@ -193,6 +194,12 @@ export async function createMessage(call: Call, input: CreateMessageInput): Prom
   if (!isDataBoxId(input.recipient)) return invalid("Invalid recipient data box id");
   const annotation = input.annotation.trim();
   if (annotation === "" || annotation.length > 255) return invalid("dmAnnotation must be 1..255 characters");
+  // The lawyer approved this exact text, so it is refused rather than silently altered.
+  const single = { dmAnnotation: annotation, dmSenderRefNumber: input.senderRefNumber, dmSenderIdent: input.senderIdent,
+    dmRecipientRefNumber: input.recipientRefNumber, dmRecipientIdent: input.recipientIdent, dmToHands: input.toHands };
+  for (const [name, value] of Object.entries(single)) {
+    if (value !== undefined && hasUnsafeText(value)) return invalid(`${name} contains control or bidi characters`);
+  }
   if (input.files.length === 0) return invalid("A message needs at least one file");
   const total = input.files.reduce((sum, file) => sum + file.bytes.byteLength, 0);
   if (total > MAX_MESSAGE_BYTES) return invalid("Message exceeds the 20 MB limit");
