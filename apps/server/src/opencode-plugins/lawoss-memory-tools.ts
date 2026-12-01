@@ -39,6 +39,7 @@ import { registerPrimaryContext } from "./native-review-worker.js";
 import { askOrDeclined } from "./lawoss-declined-card.js";
 import { NEW_CLIENT_SYSTEM, newClientTool } from "./lawoss-new-client.js";
 import { annotateExtensionListing, EXTENSION_LISTING_TOOL, INTEGRATIONS_SYSTEM, integrationsTool } from "./lawoss-integrations.js";
+import { OFFICE_MEMORY_PERMISSION } from "../lawoss/tool-permission-defaults.js";
 
 const args = z.object({
   action: z.enum(["preamble", "read"]).describe("preamble: rules, lessons and the do-not-cite list, at the start of work on a case. read: the full memory of the case with its client and office scope."),
@@ -53,6 +54,20 @@ const writeArgs = z.object({
   matter: z.string().min(1).max(4096).optional().describe("The case folder: relative to this chat's folder or absolute inside this client's folder or its linked folders. Omit for this chat's folder."),
   scope: z.enum(["case", "client"]).optional().describe("client: a record for the whole client (a client_note such as how the client wants to be contacted, a subject or a screening), kept in the client's own memory and read with every case of this client. Omit or case: a record of one case."),
   instruction: z.string().min(1).max(1000).regex(/\S/).optional().describe("Only for a new task the lawyer asked for in this chat: the lawyer's sentence that asks for it, quoted as written. It is registered as the lawyer's instruction in the case's input register. Omit it for a task you derived from a document; that record cites the document in its sources instead."),
+});
+
+/** Koord. #115 (B): an office record (L1 rule or lesson, L3 legal source) proposed from one of this client's cases. */
+const officeArgs = z.object({
+  record: z.string().min(1).max(256 * 1024).describe("The whole OKF record in Markdown with layer L1 (a rule or a lesson for the whole office) or L3 (a legal source), exactly what okf-memory write --file would read. For a change, start from the current record and add a History line."),
+  reason: z.string().min(1).max(1000).describe("Why the office memory changes, in the user's language."),
+  if_revision: z.string().regex(/^[0-9a-f]{64}$/).optional().describe("For a change of an existing office record: its Revision SHA-256 from lawoss_memory read. Omit for a new record."),
+  matter: z.string().min(1).max(4096).optional().describe("The case the rule or source comes from: relative to this chat's folder or absolute inside this client's folder. Omit for this chat's folder when the chat is in the case."),
+});
+
+const officePreview = z.object({
+  status: z.literal("preview"), target: z.string(), layer: z.enum(["L1", "L3"]), kind: z.enum(["create", "update"]), title: z.string(), type: z.string(),
+  truth: z.string(), previousTruth: z.string().optional(), history: z.array(z.string()), fields: z.array(z.string()), reason: z.string(),
+  approver: z.string(), approved: z.string(),
 });
 
 const deadlineArgs = z.object({
@@ -101,6 +116,7 @@ const SYSTEM = [
   "When the user asks to tidy up, sort or file what is unfiled: do not stop at an empty intake folder (00_Na_zatriedenie). The client's overview counts unprocessed inputs: rows with the state pending in the input register VSTUPY.md of the client's folder and of every case. Find them with grep for pending in files named VSTUPY.md (or lawoss_memory read case by case), and list the intake folders of the client and of each case with read. Documents that still lie in an intake folder or outside any case: propose where each belongs and move them with lawoss_files in one plan. Documents that already lie in a case and only wait to be reviewed: say how many there are in which case and offer to go through them.",
   "When the user asks what is due or what to do for a client (this week, soon, next): the app's task list holds only tasks created in the app, while deadlines and tasks of cases live in case memory. Call lawoss_memory read for every case folder of the client (each folder under Spisy/), then answer with the dated items in the asked period and the nearest later ones, each with its case name and whether the date was verified. If a case could not be read, say so instead of saying there is nothing.",
   "A client folder without a Spisy/ folder, without a client card and without a memory/ folder is not yet onboarded into the office standard and has no case memory. Before you answer about such a client's deadlines, tasks or what is due, call read on the client's folder to see whether Spisy/ exists. If it does not, say plainly that this client has no case memory yet, so no deadlines are recorded in case memory for it. Do not say that the client has no deadlines or tasks at all: tasks created in the app are kept outside case memory. Never say that memory, a register or records of this client exist and never describe what they contain. Offer either to go through the documents in the folder and look for deadlines in them, or, when it is this chat's folder, to bring the folder into the office standard in place with the /novy-spis skill (okf plan klient . and, after approval, apply), which only adds the missing files and never moves or overwrites the lawyer's documents. lawoss_new_client cannot do this: it creates only a client that has no folder yet.",
+  "A rule or lesson for the whole office (layer L1) or a legal source (layer L3), for example when the lawyer says to remember a lesson for all cases: call lawoss_office_memory_write with the whole record, the reason and the case it comes from. The lawyer approves it on a card that always appears, also in YOLO Mode, and the approval is signed with the lawyer's name from the LAWOSS profile. Never put a name in the record or the reason as an approval, and never write such a record with okf-memory write, node or a file edit: okf-memory refuses --approve-as. A legal source never contains the client's names or identifiers.",
   "A tool that shows the lawyer an approval card (memory, deadline, file changes) and then returns no result, an error or Tool.Error was most often declined on the card. Tell the lawyer in one sentence that nothing was saved or changed and that they can ask again; do not call it a failure or an error, do not guess a technical cause and do not retry on your own.",
   "Speak to the lawyer in plain language. Use the names of cases and documents, not codes such as M001 or IN-003, and leave out internal words (L1, L2, L3, gate, VSTUPY.md, record types, tool names) unless the user asks for technical detail. When something cannot be done, say in one sentence what the user can do next.",
   "To see which files and folders exist, use the engine's glob, grep and read tools instead of ls, find or tree in the shell: they need no approval card. Use the shell only when no other tool can do the task.",
@@ -166,6 +182,24 @@ async function previewThenWrite(context: OpenCodeContext, workspace: string, bod
   return JSON.stringify({ written: true, target: plan.target, result: written });
 }
 
+async function writeOfficeMemory(input: z.output<typeof officeArgs>, context: OpenCodeContext): Promise<string> {
+  if (!context.sessionID || !context.directory) throw new Error("Writing office memory requires a chat in a client's folder.");
+  const ask = context.ask;
+  if (!ask) throw new Error("Writing office memory needs the lawyer's approval, but approval requests are unavailable.");
+  const directory = context.directory;
+  const own = chatWorkspace(await listWorkspaces(context), directory);
+  if (!own) throw new Error("This chat is not in a registered client's folder.");
+  const body = { matter: chatFilePath(input.matter ?? ".", directory, own.path), record: input.record, reason: input.reason,
+    ...(input.if_revision ? { ifRevision: input.if_revision } : {}), sessionID: context.sessionID };
+  const plan = officePreview.parse(JSON.parse(await post(context, own.id, "office-write", body)));
+  const { approved, status: _status, ...card } = plan;
+  // Koord. #115: its own permission asks always, also in YOLO and after a `*` allow (`officeMemoryRules`); no "allow for chat".
+  const declined = await askOrDeclined(() => ask({ permission: OFFICE_MEMORY_PERMISSION, patterns: [plan.target], always: [], metadata: { lawossOfficeMemory: card } }), plan.target);
+  if (declined) return declined;
+  const written: unknown = JSON.parse(await post(context, own.id, "office-write", { ...body, apply: true, approved }));
+  return JSON.stringify({ written: true, target: plan.target, approver: plan.approver, result: written });
+}
+
 async function writeDeadline(input: z.output<typeof deadlineArgs>, context: OpenCodeContext): Promise<string> {
   if (!context.sessionID || !context.directory) throw new Error("Writing a deadline requires a chat in a client's folder.");
   if (!context.ask) throw new Error("Writing a deadline needs the user's approval, but approval requests are unavailable.");
@@ -209,12 +243,20 @@ export default Plugin.define({
       } }));
       editor.add(directTool(nativeTool(ctx, {
         name: "lawoss_memory_write",
-        description: "Write one case memory (OKF) record of this client: a new record or a change of an existing one (with if_revision from lawoss_memory read). Shows the user one approval card with the record's text and its file (no card when YOLO Mode is on); after approval the server writes it with the same code as okf-memory write --apply. A declined card writes nothing. Only layer L2 records of a case (a folder with matter.md) in this client's own folder, or with scope client a record for the whole client (client_note, subject or screening) in the client's own memory; the office memory, linked folders, L1/L3 records and deletions are refused.",
+        description: "Write one case memory (OKF) record of this client: a new record or a change of an existing one (with if_revision from lawoss_memory read). Shows the user one approval card with the record's text and its file (no card when YOLO Mode is on); after approval the server writes it with the same code as okf-memory write --apply. A declined card writes nothing. Only layer L2 records of a case (a folder with matter.md) in this client's own folder, or with scope client a record for the whole client (client_note, subject or screening) in the client's own memory; the office memory, linked folders, L1/L3 records (use lawoss_office_memory_write) and deletions are refused.",
         schema: writeArgs,
         // The tool asks its own `lawoss_file_change` card with the text; no second card for its name.
         permission: "domain",
         prevalidate: nonBlankInstruction,
         execute: writeMemory,
+      })));
+      editor.add(directTool(nativeTool(ctx, {
+        name: "lawoss_office_memory_write",
+        description: "Write one office memory record proposed from a case of this client: a rule or lesson for the whole office (layer L1) or a legal source (layer L3), new or changed (with if_revision from lawoss_memory read). Shows the lawyer one approval card with the record, its file in the practice's office and the lawyer's name that signs the approval; the card always appears, also in YOLO Mode, and a declined card writes nothing. The name comes from the LAWOSS profile, never from the arguments. Other layers, deletions and an office other than the practice's own are refused.",
+        schema: officeArgs,
+        // The tool asks its own `lawoss_office_memory_approve` card with the record; no second card for its name.
+        permission: "domain",
+        execute: writeOfficeMemory,
       })));
       editor.add(directTool(nativeTool(ctx, {
         name: "lawoss_memory_deadline",

@@ -120,3 +120,20 @@ export function newClientRules(rules: readonly LawossPermissionRule[]): LawossPe
   const forbidden = fileChangeRules(rules, false).some(rule => rule.resource === "*" && rule.effect === "deny");
   return [{ action: NEW_CLIENT_PERMISSION, resource: "*", effect: forbidden ? "deny" : "ask" }];
 }
+
+/**
+ * The permission `lawoss_office_memory_write` asks with before it writes an L1 or L3 record into the practice's
+ * office memory (koord. #115, B; opencode-plugins/lawoss-memory-tools.ts). Its own key, so YOLO and the app's
+ * "allow for this chat" never cover it.
+ */
+export const OFFICE_MEMORY_PERMISSION = "lawoss_office_memory_approve";
+
+/**
+ * The lawyer's approval of an office memory record (rules, lessons, legal sources read by every client) is the act the
+ * record's history attributes to them, so its card always asks, also after a `*` allow and in YOLO Mode; placed after
+ * every other rule, like `newClientRules`. A forbidden file change (`edit` or `*` denied) forbids it too.
+ */
+export function officeMemoryRules(rules: readonly LawossPermissionRule[]): LawossPermissionRule[] {
+  const forbidden = fileChangeRules(rules, false).some(rule => rule.resource === "*" && rule.effect === "deny");
+  return [{ action: OFFICE_MEMORY_PERMISSION, resource: "*", effect: forbidden ? "deny" : "ask" }];
+}

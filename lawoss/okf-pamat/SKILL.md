@@ -22,7 +22,9 @@ uvidí jednu kartu so zapisovaným textom a súborom a až po schválení sa zap
 kartu zamietne, nič sa nezapísalo; nezopakuj ju hneď. Nástroj zapisuje len záznam vrstvy L2 v spise
 alebo, so `scope: "client"`, záznam L2 na úrovni klienta (`subject`, `screening`, `client_note`);
 Ostatné príkazy (`init`, `sync`, `retrofit`, `workspace-save`, `validate`, `aml`) idú cez CLI.
-Záznam L1/L3 a mazanie agent nezapíše ani cez CLI: priprav náhľad a ukáž ho advokátovi.
+Záznam L1/L3 (pravidlo, poučenie, prameň) zapisuj v LAWOSS nástrojom `lawoss_office_memory_write`: advokát
+ho schváli na karte, ktorá sa pýta vždy, aj v YOLO, a schválenie podpíše meno z profilu LAWOSS. Mazanie a
+mimo LAWOSS aj L1/L3 agent nezapíše: priprav náhľad a ukáž ho advokátovi.
 
 **Poznámka pre celého klienta.** Čo platí pre klienta bez ohľadu na prípad (napr. „komunikovať len
 e-mailom, nie telefonicky“), zapíš `lawoss_memory_write` so `scope: "client"` ako záznam typu
@@ -374,7 +376,8 @@ okf-memory write <spis> --file navrh.md --reason "…" --if-revision <sha256> --
 > v argumente aj súbor vie vyrobiť ktokoľvek, kto spúšťa príkazy. Návrh takého
 > zápisu priprav bez `--apply`, ukáž diff advokátovi a nezapisuj ho iným spôsobom
 > (editorom, `node -e`, kópiou CLI). Schválenie odovzdáva len hostiteľ, ktorý ho
-> získal od advokáta mimo dosahu agenta.
+> získal od advokáta mimo dosahu agenta. V LAWOSS je to karta nástroja
+> `lawoss_office_memory_write`.
 
 Knižničné API (`planWrite` → `applyRecordWrite`) používaj iba na **čítanie diffu
 a prípravu návrhu**. Vlastný zápis nechaj CLI.
@@ -476,7 +479,7 @@ Než skončíš, prejdi čo sa v session stalo a navrhni zápisy:
 
 1. zmena stavu veci → `matter` · taktická voľba → `decision` · nový termín → `deadlines` v príslušnom zázname
 2. návrhy priprav cez `okf-memory write <spis> --file <navrh.md> --reason "…"` **bez `--apply`** a ukáž diff; pri úprave pridaj `--if-revision` z aktuálneho čítania (v LAWOSS `lawoss_memory_write`, ktorý náhľad ukáže na karte)
-3. Nové, podložené poznatky L2 zapíš s `--apply` (v LAWOSS po schválení karty `lawoss_memory_write`) v rozsahu zadania; návrh L1/L3 len ukáž advokátovi, agent ho nezapíše
+3. Nové, podložené poznatky L2 zapíš s `--apply` (v LAWOSS po schválení karty `lawoss_memory_write`) v rozsahu zadania; návrh L1/L3 v LAWOSS pošli nástrojom `lawoss_office_memory_write` (schváli ho advokát na karte), inak ho len ukáž advokátovi
 4. ak advokát tvoj výstup v session prepísal, navrhni `lesson` — čo nabudúce inak
 
 Ak nevznikol nový poznatok ani zmena, nič neduplikuj a nevymýšľaj záznam len kvôli ukončeniu session.

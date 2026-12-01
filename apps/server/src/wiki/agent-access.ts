@@ -288,7 +288,8 @@ const WORKSPACE_TOOL_ROUTES: readonly ToolRule[] = [
   { methods: READ, route: /^project\/(?:setup|remote-folders)$/ },
   { methods: READ, route: /^lawoss\/memory\/(?:grants|context)$/ },
   // LAWOSS: lawoss_memory reads, lawoss_memory_write writes after its card (lawoss/matter-memory.ts), this client only; the path goes in the body.
-  { methods: WRITE, route: /^lawoss\/memory\/(?:read|write)$/ },
+  // LAWOSS koord. #115 (B): lawoss_office_memory_write writes an L1/L3 office record after its card, which asks also in YOLO.
+  { methods: WRITE, route: /^lawoss\/memory\/(?:read|write|office-write)$/ },
   // LAWOSS #423: lawoss_new_client creates a client in the office after its card (lawoss/onboarding.ts); paths come from the profile.
   { methods: WRITE, route: /^lawoss\/new-client\/(?:plan|apply)$/ },
   { methods: READ, route: /^project\/(?:contents|content)$/, crossProject: true },

@@ -21,7 +21,7 @@ import { LawossDocuments } from "./lawoss/documents/service.js";
 import { registerLawossDocumentRoutes } from "./routes/lawoss-documents.js";
 import { sessionFolder, sessionOwnershipChecked, workspaceChatOwnership, workspaceOwnsChat } from "./lawoss/session-ownership.js";
 import { getWorkspaceMemoryContext, getWorkspaceMemoryGrants, getWorkspaceMemoryStatus } from "./lawoss/workspace-memory.js";
-import { readMatterMemoryForChat, writeMatterMemoryForChat } from "./lawoss/matter-memory.js";
+import { readMatterMemoryForChat, writeMatterMemoryForChat, writeOfficeMemoryForChat } from "./lawoss/matter-memory.js";
 import { OKF_CLI_FILE, refreshOfficeFacts } from "./lawoss/office-facts.js"; // 🟡 LAWOSS #415
 import { assistantRouteRequiresSubscription, requireAssistantSubscription, requireAssistantWorkspaceSubscription } from "./assistant-subscription.js";
 import { createAssistantRuntime } from "./assistant-runtime.js";
@@ -2857,6 +2857,15 @@ function createRoutes(
     if (!await engineAgent(config, ctx.actor)) throw new ApiError(403, "memory_agent_only", "Only a chat's case memory tool, after the user's approval, can use this route.");
     const workspace = await resolveWorkspace(config, ctx.params.id, { bootstrap: false });
     return jsonResponse(await writeMatterMemoryForChat(config, workspace, await readJsonBody(ctx.request)));
+  });
+  // 🟡 LAWOSS (koord. #115, B): lawoss_office_memory_write zapíše záznam L1/L3 do kancelárie praxe po karte, ktorá sa pýta
+  // aj v YOLO; meno schvaľujúceho berie server z profilu advokáta (lawoss/matter-memory.ts).
+  addRoute(routes, "POST", "/workspace/:id/lawoss/memory/office-write", "client", async (ctx) => {
+    requireClientScope(ctx, "collaborator");
+    ensureWritable(config);
+    if (!await engineAgent(config, ctx.actor)) throw new ApiError(403, "memory_agent_only", "Only a chat's office memory tool, after the user's approval, can use this route.");
+    const workspace = await resolveWorkspace(config, ctx.params.id, { bootstrap: false });
+    return jsonResponse(await writeOfficeMemoryForChat(config, workspace, await readJsonBody(ctx.request)));
   });
 
   addRoute(routes, "GET", "/workspace/:id/lawoss/memory", "client", async (ctx) => {

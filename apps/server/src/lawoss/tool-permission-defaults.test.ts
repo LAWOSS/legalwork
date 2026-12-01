@@ -10,7 +10,7 @@ import {
   closeRuntimeOpencodeConfig, GLOBAL_TOOL_PERMISSIONS_ID, readGlobalToolPermissions, readRuntimeOpencodeConfigText, writeRuntimeOpencodeConfig,
 } from "../runtime-opencode-config-store.js";
 import type { ServerConfig } from "../types.js";
-import { BROWSER_LOGIN_PERMISSION, LAWOSS_MEMORY_TOOL, NEW_CLIENT_PERMISSION, fileChangeRule, fileChangeRules, newClientRules, withLawossToolDefaultRules, withLawossToolDefaults } from "./tool-permission-defaults.js";
+import { BROWSER_LOGIN_PERMISSION, LAWOSS_MEMORY_TOOL, NEW_CLIENT_PERMISSION, OFFICE_MEMORY_PERMISSION, fileChangeRule, fileChangeRules, newClientRules, officeMemoryRules, withLawossToolDefaultRules, withLawossToolDefaults } from "./tool-permission-defaults.js";
 import { permissionAction, type NativePermissionRule } from "../agent-sandbox/permissions.js";
 import { writeYoloMode } from "./yolo-mode.js";
 import { engineSettings, hasBundledPlugin } from "./test-support/native-config.js";
@@ -149,6 +149,26 @@ test("a new client of the office asks a card always: after a broad allow, for sc
   expect(evaluate([...denied.permissions, ...denied.agents.legalwork?.permissions ?? []], NEW_CLIENT_PERMISSION)).toBe("deny");
   expect(newClientRules([{ action: "*", resource: "*", effect: "deny" }])).toEqual([{ action: NEW_CLIENT_PERMISSION, resource: "*", effect: "deny" }]);
   expect(newClientRules([{ action: "edit", resource: "Zmluvy/*", effect: "deny" }])).toEqual([{ action: NEW_CLIENT_PERMISSION, resource: "*", effect: "ask" }]);
+});
+
+test("koord. #115: an office memory record (L1/L3) asks a card always: after a broad allow, for scheduled runs and in YOLO Mode", async () => {
+  const { config } = await setup();
+  expect(evaluate((await engineFile(config)).permissions, OFFICE_MEMORY_PERMISSION)).toBe("ask");
+  await writeRuntimeOpencodeConfig(config, GLOBAL_TOOL_PERMISSIONS_ID, rules([{ action: "*", resource: "*", effect: "allow" }, { action: OFFICE_MEMORY_PERMISSION, resource: "*", effect: "allow" }]));
+  const broad = await engineFile(config);
+  expect(lastIndex(broad.permissions, OFFICE_MEMORY_PERMISSION)).toBeGreaterThan(lastIndex(broad.permissions, "*"));
+  expect(evaluate(broad.permissions, OFFICE_MEMORY_PERMISSION)).toBe("ask");
+  expect(evaluate(broad.agents["legalwork-scheduled-all"]?.permissions ?? [], OFFICE_MEMORY_PERMISSION)).toBe("ask");
+  await writeYoloMode(config, true);
+  const yolo = await engineFile(config);
+  const chat = [...yolo.permissions, ...yolo.agents.legalwork?.permissions ?? []];
+  // YOLO removes the file-change card, never the lawyer's approval of an office record.
+  expect([evaluate(chat, "lawoss_file_change"), evaluate(chat, OFFICE_MEMORY_PERMISSION)]).toEqual(["allow", "ask"]);
+  await writeRuntimeOpencodeConfig(config, GLOBAL_TOOL_PERMISSIONS_ID, rules([{ action: "edit", resource: "*", effect: "deny" }]));
+  const denied = await engineFile(config);
+  expect(evaluate([...denied.permissions, ...denied.agents.legalwork?.permissions ?? []], OFFICE_MEMORY_PERMISSION)).toBe("deny");
+  expect(officeMemoryRules([{ action: "*", resource: "*", effect: "deny" }])).toEqual([{ action: OFFICE_MEMORY_PERMISSION, resource: "*", effect: "deny" }]);
+  expect(officeMemoryRules([{ action: "edit", resource: "Zmluvy/*", effect: "deny" }])).toEqual([{ action: OFFICE_MEMORY_PERMISSION, resource: "*", effect: "ask" }]);
 });
 
 test("reading case memory (lawoss_memory) needs no card; the lawyer's own rule and a later wildcard still win", async () => {
