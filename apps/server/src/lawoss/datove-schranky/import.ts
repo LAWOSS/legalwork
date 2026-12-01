@@ -138,6 +138,9 @@ export async function importMessage(input: {
       const row = inputRow(id, receivedStamp(input.now ?? new Date()), originalCell(`${matter.inbox}/${id}/${zfoName}`), DATA_BOX_INPUT_SOURCE);
       await writeRegister(registerPath, appendInputRow(before?.content ?? null, row, basename(matter.dir)), before);
     } catch (error) {
+      // The register write can fail after its rename (e.g. setting mtime on a network share): then the row already points here.
+      const registered = await alreadyImported(matter, zfoName).catch(() => null);
+      if (registered) return registered;
       // This run created the folder exclusively and nothing refers to it yet, so it goes with the failure.
       await rm(dir, { recursive: true, force: true }).catch(() => undefined);
       throw error;
