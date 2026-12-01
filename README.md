@@ -22,7 +22,7 @@ Ráno otvoríte **Dnes** a pozriete si najbližšie evidované lehoty. Vyberiete
 
 ## Vyskúšajte LAWOSS na syntetickom spise
 
-**Pozvaní testeri** dostanú cez osobný odkaz inštalátor alfy 20 pre **macOS s Apple Silicon**, **Windows x64** alebo **Windows ARM64**. Návod obsahuje presnú verziu, kontrolné súčty aj postup prvého spustenia. [Inštalácia pre testerov](docs/lawoss-build-pre-testerov.md)
+**Pozvaní testeri** dostanú cez osobný odkaz inštalátor aktuálnej alfy pre **macOS s Apple Silicon**, **Windows x64** alebo **Windows ARM64**. Návod obsahuje presnú verziu, kontrolné súčty aj postup prvého spustenia. [Inštalácia pre testerov](docs/lawoss-build-pre-testerov.md)
 
 1. Stiahnite [syntetickú kanceláriu](SYNTHETIC_DATA.md), rozbaľte ju a otvorte jeden priečinok klienta.
 2. V prehľade nájdite prípad a jeho najbližší termín. Otvorte jeden z dokumentov a porovnajte jeho obsah s údajmi v prehľade.
@@ -32,7 +32,7 @@ Ak vám pri inštalácii pomáha vlastný AI agent, dajte mu odkaz na tento repo
 
 ## Ako vyzerá pilotná zostava
 
-Snímky pochádzajú z **interného kandidáta z 25. novembra 2026** a zobrazujú syntetické údaje. Pozvánka uvedená vyššie distribuuje alfu 20. [Zmeny a postup skúšky kandidáta](https://github.com/Omni-Legal-Products/lawoss/blob/b60fdd082864da96e0b85369a298e715e6fc918b/docs/lawoss-build-pre-testerov.md#kontroly-pilotnej-zostavy)
+Snímky pochádzajú z **interného kandidáta z 25. novembra 2026** a zobrazujú syntetické údaje. Aktuálna alfa z pozvánky je novšia, prehľad klienta a karty prípadov v nej vyzerajú inak. [Zmeny a postup skúšky kandidáta](https://github.com/Omni-Legal-Products/lawoss/blob/b60fdd082864da96e0b85369a298e715e6fc918b/docs/lawoss-build-pre-testerov.md#kontroly-pilotnej-zostavy)
 
 [![Obrazovka Dnes s najbližšou lehotou, týždenným súhrnom a pásom nasledujúcich štrnástich dní](docs/screenshots/pilot/dnes.png)](docs/screenshots/pilot/dnes.png)
 
