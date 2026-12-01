@@ -79,7 +79,8 @@ test('real engine job cannot pass by silently skipping all engine fixtures', () 
   for (const suffix of ['managed-opencode.released.test.ts', 'scheduled-tasks/engine.test.ts', 'managed-opencode.search.e2e.test.ts', 'opencode-plugins/pdf-reading.integration.test.ts']) assert.ok(files.some(filename => filename.endsWith(suffix)), suffix);
 });
 
-test('only reviewed same-repository macOS PR jobs use the isolated runner', () => {
+// The host independently verifies the branch lock, PR head and job before registering a runner.
+test('only approved dispatches or operator branch creations for that SHA use the isolated runner', () => {
   for (const [file, job, lane] of [
     ['ci-tests', 'legalwork-tests', 'tests'],
     ['sandbox-runtime', 'runtime', 'runtime'],
@@ -87,15 +88,42 @@ test('only reviewed same-repository macOS PR jobs use the isolated runner', () =
   ]) {
     const selector = workflow(file).jobs[job]['runs-on'].replace(/\s+/g, ' ').trim();
     const expected = [
-      "${{ matrix.os == 'macos-15' && github.event_name == 'pull_request' &&",
+      "${{ matrix.os == 'macos-15' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)))) &&",
       "github.repository == 'Omni-Legal-Products/lawoss' &&",
-      'github.event.pull_request.head.repo.full_name == github.repository &&',
       'vars.LAWOSS_LOCAL_MAC_SHA == github.sha &&',
       `fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-${lane}"}}',`,
       'github.sha, github.run_id, github.run_attempt)) || matrix.os }}',
     ].join(' ');
     assert.equal(selector, expected, `${file}/${job}`);
   }
+
+});
+
+test('RAM and native ISIR only use the isolated Mac on the reviewed acceptance push', () => {
+  const jobs = workflow('ci-desktop-packaging').jobs;
+  const sha = 'a'.repeat(40);
+  const event = { repository: 'Omni-Legal-Products/lawoss', event_name: 'push', event: { created: true },
+    ref: `refs/heads/ci/local-macos/pr-636/${sha}`, sha, run_id: 23, run_attempt: 2 };
+  function select(expression, { github = event, os = 'macos-15', approved = sha } = {}) {
+    if (!expression.startsWith('${{')) return expression;
+    const evaluate = Function('matrix', 'github', 'vars', 'startsWith', 'endsWith', 'format', 'fromJSON',
+      `return (${expression.slice(3, -2)});`);
+    const format = (template, ...values) => template.replace(/\{(\d+)\}/g, (_, i) => values[i]).replaceAll('{{', '{').replaceAll('}}', '}');
+    return evaluate({ os }, github, { LAWOSS_LOCAL_MAC_SHA: approved }, (s, prefix) => s.startsWith(prefix),
+      (s, suffix) => s.endsWith(suffix), format, JSON.parse);
+  }
+  for (const [id, lane] of [['memory-budget', 'ram'], ['isir-native', 'isir']]) {
+    const expr = jobs[id]['runs-on'];
+    assert.deepEqual(select(expr), { group: 'lawoss-macos-isolated', labels: `lawoss-${sha}-23-2-${lane}` });
+    for (const change of [{ event_name: 'workflow_dispatch' }, { event_name: 'pull_request' }, { event: { created: false } },
+      { ref: 'refs/heads/dev' }, { ref: 'refs/heads/ci/local-macos/pr-636/wrong' }, { repository: 'fork/lawoss' }]) {
+      assert.equal(select(expr, { github: { ...event, ...change } }), 'macos-15');
+    }
+    assert.equal(select(expr, { approved: '' }), 'macos-15');
+  }
+  for (const os of ['ubuntu-latest', 'windows-2022', 'windows-11-arm']) assert.equal(select(jobs['isir-native']['runs-on'], { os }), os);
+  assert.equal(jobs['isir-native']['continue-on-error'], true);
+  assert.equal(jobs['memory-budget']['continue-on-error'], undefined);
 });
 
 test('existing required check names fail if units or a selected engine build fail', () => {

@@ -68,11 +68,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.targets.outputs.runtime) }}
-    # An operator provisions one isolated VM for this exact PR merge commit and job attempt.
+    # The host admits only the approved job on the locked acceptance branch or a diagnostic dispatch.
     runs-on: >-
-      ${{ matrix.os == 'macos-15' && github.event_name == 'pull_request' &&
+      ${{ matrix.os == 'macos-15' && (github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)))) &&
           github.repository == 'Omni-Legal-Products/lawoss' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
           vars.LAWOSS_LOCAL_MAC_SHA == github.sha &&
           fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-runtime"}}',
           github.sha, github.run_id, github.run_attempt)) || matrix.os }}
@@ -87,6 +87,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
+          # ARM64 runners may restore a C: workspace cache on D:, leaving bun.exe outside the user profile.
+          no-cache: ${{ matrix.os == 'windows-11-arm' }}
       - uses: pnpm/action-setup@v4
         with:
           version: 11.4.0
@@ -102,6 +104,8 @@ jobs:
         if: runner.os == 'macOS'
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
+          # The isolated Sequoia image ships Python 3.9 in /usr/bin. Our pip bootstrap needs 3.10+.
+          QEMU_BUILD_PYTHON: ${{ runner.environment == 'self-hosted' && '/opt/homebrew/bin/python3' || 'python3' }}
         run: |
           brew install ninja pkgconf
           bash scripts/sandbox/build-macos.sh ${{ matrix.qemu }}
