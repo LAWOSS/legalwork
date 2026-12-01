@@ -48,6 +48,9 @@ class PullRequestCheckTest(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     serve.check_pr(635, SHA, False)
                 serve.check_pr(635, SHA, True)
+        compare = {"behind_by": 0, "files": [{"filename": f"apps/{i}.ts"} for i in range(serve.COMPARE_LIMIT)]}
+        with patch.object(serve, "api", side_effect=self.replies(compare=compare)), self.assertRaises(RuntimeError):
+            serve.check_pr(635, SHA, False)
 
 
 class SchedulingTest(unittest.TestCase):
@@ -84,7 +87,8 @@ class GroupTest(unittest.TestCase):
         self.branch = serve.branch_for(635, SHA)
         self.probe = f"{REPO}/.github/workflows/macos-local-probe.yml@{SHA}"
         self.state = {"id": 3, "name": serve.worker.GROUP, "visibility": "selected", "restricted_to_workflows": True,
-                      "selected_workflows": [self.probe]}
+                      "allows_public_repositories": True, "selected_workflows": [self.probe]}
+        self.sent = []
         self.repos = {"total_count": 1, "repositories": [{"full_name": REPO}]}
         self.calls = []
 
@@ -95,7 +99,8 @@ class GroupTest(unittest.TestCase):
         if path.endswith("/repositories"):
             return self.repos
         if method == "PATCH":
-            self.state["selected_workflows"] = payload["selected_workflows"]
+            self.sent.append(payload)
+            self.state.update(payload)
             return {}
         raise AssertionError(path)
 
@@ -104,10 +109,19 @@ class GroupTest(unittest.TestCase):
             entries = serve.set_group_entries(add=serve.entries_for(self.branch))
             self.assertEqual(entries, [self.probe] + serve.entries_for(self.branch))
             self.assertTrue(all(e.endswith(f"@refs/heads/{self.branch}") for e in entries[1:]))
+            # The whole group state goes back, so GitHub cannot reset a field the call left out.
+            self.assertEqual({k: self.sent[0][k] for k in ("name", "visibility", "allows_public_repositories")},
+                             {"name": serve.worker.GROUP, "visibility": "selected", "allows_public_repositories": True})
             self.assertEqual(serve.set_group_entries(remove=serve.entries_for(self.branch)), [self.probe])
             calls = len(self.calls)
             serve.set_group_entries(remove=serve.entries_for(self.branch))
             self.assertEqual(len(self.calls), calls + 1)  # nothing to change: a single read, no PATCH
+
+    def test_refuses_to_edit_an_unrestricted_group(self):
+        self.state["restricted_to_workflows"] = False
+        with patch.object(serve, "api", side_effect=self.fake), self.assertRaises(RuntimeError):
+            serve.set_group_entries(add=serve.entries_for(self.branch))
+        self.assertEqual(self.sent, [])
 
     def test_rejects_a_group_shared_with_another_repository(self):
         self.repos = {"total_count": 2, "repositories": [{"full_name": REPO}, {"full_name": "x/y"}]}

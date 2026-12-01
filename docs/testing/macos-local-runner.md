@@ -79,6 +79,20 @@ python3 scripts/ci/local-mac/serve-pr.py --cleanup "$PR" "$REVIEWED_SHA"
 
 Zruší nedokončené behy vetvy, odstráni jej položky zo skupiny, odomkne a zmaže vetvu a vypíše zostávajúce VM `lawoss-ci-*`. Skontroluj aj zoznam runnerov skupiny a odstráň iba registráciu s menom VM ukončeného jobu. Potom spusti bežný postup znova.
 
+### Posun `dev` počas behu
+
+`one-job.py` pred každým jobom znova overí, že hlava obsahuje aktuálny `dev`. Ak sa do `dev` počas behu niečo zlúči, ďalšie macOS joby skript odmietne, beh zruší a `legalwork-tests (macos-15)` ostane zrušená. Zlúč `dev` do vetvy PR a spusti príkaz pre novú hlavu. Ruleset `dev` nevyžaduje aktuálnosť vetvy, preto sa to pri súbežných PR stane. Či kontrolu uvoľniť, rozhoduje MČ (ADR 0023). Povinný je len job `tests` (pri PR 635 asi 13 minút).
+
+### Ručná náhradná cesta
+
+Ak `serve-pr.py` zlyhá pred obsluhou jobov, ten istý výsledok dá ručný postup, ktorý prešiel pri PR 635, len bez premennej:
+
+1. Z vlastného účtu vytvor `ci/local-macos/pr-<číslo>/<SHA>` na skontrolovanej hlave (`gh api -X POST repos/Omni-Legal-Products/lawoss/git/refs -f ref=refs/heads/$BRANCH -f sha=$REVIEWED_SHA`).
+2. Zamkni ju (`lock_branch`, `enforce_admins`, bez mazania a force push) a over `python3 scripts/ci/local-mac/one-job.py --check-branch "$BRANCH" "$REVIEWED_SHA"`.
+3. Do skupiny pridaj tri položky `Omni-Legal-Products/lawoss/.github/workflows/{ci-tests,ci-desktop-packaging,sandbox-runtime}.yml@refs/heads/$BRANCH`. V tele PATCH pošli aj `name`, `visibility` a `allows_public_repositories` podľa aktuálneho stavu skupiny. Načítaj späť obe nastavenia.
+4. Pre každý čakajúci macOS job spusti `python3 scripts/ci/local-mac/one-job.py "$JOB_ID" "$REVIEWED_SHA"`.
+5. Odstráň len tieto položky zo skupiny, načítaj ju späť, potom odomkni a zmaž vetvu.
+
 ### PR z forku
 
 Kód z forku sa na lokálnom Macu nespúšťa. PR job to oznámi menom „macOS kontroly sa pre tento PR lokálne nespúšťajú“ a povinná macOS kontrola ostane chýbať. Ak sa má zmena zlúčiť, správca po kontrole prenesie commity do vetvy v LAWOSS a otvorí z nej nový PR.

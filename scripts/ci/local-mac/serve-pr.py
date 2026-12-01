@@ -29,6 +29,10 @@ LANE_ORDER = ("runtime", "tests", "package", "ram", "isir")
 SENSITIVE = (".github/", "scripts/ci/local-mac/")
 POLL = 20
 DEADLINE = 6 * 3600
+# GitHub starts the push runs within seconds of the branch creation.
+RUNS_APPEAR = 600
+# The compare API lists at most 300 files; a longer list may hide a CI definition change.
+COMPARE_LIMIT = 300
 
 
 def api(path, payload=None, method=None):
@@ -53,7 +57,10 @@ def check_pr(number, sha, workflows_reviewed):
     require(pr["head"]["sha"] == sha, f"PR head is {pr['head']['sha']}, not the reviewed {sha}")
     compare = api(f"{ROOT}/compare/{BASE}...{sha}")
     require(compare["behind_by"] == 0, "PR branch does not contain the current dev. Merge dev and review the new head")
-    changed = sorted(f["filename"] for f in compare.get("files", []) if f["filename"].startswith(SENSITIVE))
+    files = compare.get("files", [])
+    changed = sorted(f["filename"] for f in files if f["filename"].startswith(SENSITIVE))
+    if len(files) >= COMPARE_LIMIT:
+        changed.append(f"(zoznam skrátený na {COMPARE_LIMIT} súborov, skontroluj celý diff)")
     require(not changed or workflows_reviewed,
             "This head changes CI definitions that would run on the Mac. Review them, then pass --workflows-reviewed: "
             + ", ".join(changed))
@@ -85,6 +92,8 @@ def group():
 def set_group_entries(add=(), remove=()):
     """Change only the given workflow entries, then read back both group settings."""
     current = group()
+    require(current["restricted_to_workflows"] and current["visibility"] == "selected",
+            "Runner group lost its workflow or repository restriction. Fix it before any change")
     before = current.get("selected_workflows") or []
     entries = [e for e in before if e not in remove]
     entries += [e for e in add if e not in entries]
@@ -92,14 +101,20 @@ def set_group_entries(add=(), remove=()):
         return entries
     require(entries, "The group must keep at least its reviewed probe entry")
     base = f"orgs/{ORG}/actions/runner-groups/{current['id']}"
-    api(base, {"restricted_to_workflows": True, "selected_workflows": entries}, "PATCH")
+    # PATCH requires the name, and an omitted field may fall back to its default (for example
+    # allows_public_repositories=false, which would stop jobs of the public LAWOSS repository).
+    body = {key: current[key] for key in ("name", "visibility", "allows_public_repositories") if key in current}
+    if current.get("network_configuration_id"):
+        body["network_configuration_id"] = current["network_configuration_id"]
+    api(base, {**body, "restricted_to_workflows": True, "selected_workflows": entries}, "PATCH")
     repos = api(base + "/repositories")
     if not (repos["total_count"] == 1 and repos["repositories"][0]["full_name"] == REPO):
         # GitHub may clear the repository selection when a group changes.
         api(base + "/repositories", {"selected_repository_ids": [api(ROOT)["id"]]}, "PUT")
     after = group()
     require(after["restricted_to_workflows"] and after["visibility"] == "selected"
-            and sorted(after.get("selected_workflows") or []) == sorted(entries), "Group workflows did not apply")
+            and after.get("allows_public_repositories") == current.get("allows_public_repositories")
+            and sorted(after.get("selected_workflows") or []) == sorted(entries), "Group settings did not apply as sent")
     repos = api(base + "/repositories")
     require(repos["total_count"] == 1 and repos["repositories"][0]["full_name"] == REPO,
             "Runner group must be exclusive to LAWOSS")
@@ -183,9 +198,11 @@ def serve(number, sha, wanted, notify):
         lock(branch, sha)
         set_group_entries(add=entries_for(branch))
         comment(number, f"macOS kontroly pre `{sha}` bežia na izolovanom Macu (vetva `{branch}`).", notify)
-        served, end = set(), time.monotonic() + DEADLINE
+        served, started = set(), time.monotonic()
+        end = started + DEADLINE
         while time.monotonic() < end:
             runs = runs_for(branch, sha)
+            require(runs or time.monotonic() < started + RUNS_APPEAR, "GitHub started no push run for the locked branch")
             action, item = next_action(runs, {r["id"]: jobs_for(r) for r in runs}, sha, wanted, served)
             if action == "done":
                 break
