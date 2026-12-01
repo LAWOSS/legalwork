@@ -28,7 +28,7 @@ Podporované jazyky formulára sú `sk`, `cz` a `en`. Ak už poznáš verziu z N
 ## 3. Prejdi s testerom jednu skutočnú úlohu
 
 1. Nechaj testera otvoriť aplikáciu a dokončiť sprievodcu. Pripoj len pracovnú kópiu klienta z poľa `open_in_lawoss`. Vlastný účet k modelu si tester pripojí sám. Oprávnenia povoľuje pri funkcii, ktorú práve skúša.
-2. Otvorte klienta a vec `Spisy/test-02`. V prehľade skontrolujte, že aplikácia pracuje s touto vecou. Otvorte jeden PDF a jeden EML. Nech sa tester opýta na údaj z dokumentu a vyžiada si zdroj. Porovnajte odpoveď s pôvodným súborom.
+2. Otvorte klienta a vec `Spisy/test-02`. V prehľade skontrolujte, že aplikácia pracuje s touto vecou, a pozrite **Údaje o klientovi**. Otvorte jeden PDF a jeden EML. Nech sa tester opýta na údaj z dokumentu a vyžiada si zdroj. Porovnajte odpoveď s pôvodným súborom.
 3. Reštartujte appku a overte, že tester znovu nájde rovnakého klienta. Zaznamenaj, čo sa podarilo, čo zlyhalo a čo ste preskočili. Pri odpojenom modeli sa dá overiť inštalácia a otvorenie súborov. Otázka nad dokumentom potrebuje pripojený model.
 4. Bežný pilot používa syntetické alebo verejné dáta. Stav špecializovaného chráneného režimu [ISIR](https://github.com/Omni-Legal-Products/lawoss/issues/384) posudzuj podľa samostatného natívneho testu.
 
@@ -36,6 +36,6 @@ Ak skúšate zostavu s pilotnými úpravami, vyber s testerom príslušný [scen
 
 ## 4. Odovzdaj výsledok a priprav spätnú väzbu
 
-Do `feedback.md` doplň platformu, skutočnú verziu (pri vlastnej zostave aj commit), kroky, očakávanie, pozorovanie a opakovateľnosť. Uveď len zistenia z tohto behu. Získanú odpoveď skontroluj spolu s testerom. Prípadné snímky nech skontroluje pred odoslaním. Formulár prijíma najviac tri prílohy po 10 MB. Do hlásenia patria syntetické reprodukčné údaje.
+Do `feedback.md` doplň platformu, skutočnú verziu (pri vlastnej zostave aj commit), kroky, očakávanie, pozorovanie a opakovateľnosť. Uveď len zistenia z tohto behu. Porovnaj ich so [známymi problémami](lawoss-build-pre-testerov.md#8-známe-problémy) a pri zhode to v hlásení uveď. Získanú odpoveď skontroluj spolu s testerom. Prípadné snímky nech skontroluje pred odoslaním. Formulár prijíma najviac tri prílohy po 10 MB. Do hlásenia patria syntetické reprodukčné údaje.
 
 Otvor `feedback_form` alebo v aplikácii zvoľ **Pomocník → Nahlásiť chybu alebo nápad**. Pred odoslaním ukáž testerovi konečné znenie a prílohy. Po potvrdení zapíš číslo prijatého hlásenia. Ak sa odoslanie nepodarí, ponechaj koncept a označ ho ako neodoslaný. Na konci odovzdaj testerovi cestu k aplikácii, ku skúšobnému klientovi a k výsledkom. Pri ďalšom spustení môže s agentom nadviazať priamo v priečinku svojej skúšky.
