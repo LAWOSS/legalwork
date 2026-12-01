@@ -69,7 +69,8 @@ test('Linux Node SQLite gate requires the engine-gated server build', () => {
 
 test('Windows ARM64 runtime and packaging install Bun without restoring a drive-specific cache', () => {
   const desktop = workflow('ci-desktop-packaging').jobs;
-  for (const job of [workflow('sandbox-runtime').jobs.runtime, desktop['package-smoke'], desktop['isir-native']]) {
+  const alphaWindows = workflow('alpha-windows-x64').jobs['publish-alpha-windows'];
+  for (const job of [workflow('sandbox-runtime').jobs.runtime, desktop['package-smoke'], desktop['isir-native'], alphaWindows]) {
     const setup = job.steps.find(step => step.uses?.startsWith('oven-sh/setup-bun@'));
     assert.equal(setup.with['no-cache'], "${{ matrix.os == 'windows-11-arm' }}");
   }
