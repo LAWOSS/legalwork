@@ -107,7 +107,7 @@ describe("LAWOSS: Anthropic sign-in on engine v2", () => {
     try {
       const authorization = await oauthMethods(fixture.methods)[0]!.authorize({});
       if (authorization.mode !== "code") throw new Error("Code mode expected");
-      await expect(authorization.callback("synthetic-code#state")).rejects.toThrow("Anthropic sign-in failed (HTTP 400).");
+      await expect(authorization.callback("synthetic-code#state")).rejects.toThrow("Anthropic sign-in failed (HTTP 400): denied");
     } finally { await fixture.close(); }
   });
 

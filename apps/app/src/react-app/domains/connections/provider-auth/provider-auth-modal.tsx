@@ -1261,7 +1261,8 @@ export default function ProviderAuthModal(props: ProviderAuthModalProps) {
       return;
     }
 
-    await submitOauth(selectedEntry.id, oauthSession.methodIndex, trimmed);
+    // LAWOSS: chybu už ukazuje dialóg (`submitOauth`); bez zachytenia by skončila ako neošetrená výnimka okna.
+    try { await submitOauth(selectedEntry.id, oauthSession.methodIndex, trimmed); } catch { /* zobrazené v dialógu */ }
   };
 
   const handleBack = () => {

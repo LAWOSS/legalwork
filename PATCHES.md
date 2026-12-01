@@ -2767,3 +2767,12 @@ The regression in `scripts/ci/engine-reuse-workflow.test.mjs` checks the opt-in 
 | Súbory | Zmena |
 |---|---|
 | `apps/server/src/lawoss/folder-intake.ts` | Pomenované podpriečinky klienta a veci v zbernom priečinku (napríklad `Spisy`) sú návrhom prípadu s prvým prečítaným podkladom ako zdrojom. Pracovné a číslované priečinky OKF, priečinky s kartou prípadu a už zaevidované zdroje sa nenavrhujú. Poznámky OKF, ktoré LAWOSS zapisuje sám (`client.md`, `PRACOVNY-PROFIL.md`, `MEMORY.md`, `memory/` a podobne), nevstupujú do návrhov podľa témy. Z pomenovaného priečinka sa tematický návrh nezobrazí, ani keď je priečinok už zaevidovaný ako prípad. Evidencia ostáva na potvrdenie advokáta. |
+
+## Skúška lokálneho buildu pred alfou (2026-11-30)
+
+| Súbory | Zmena |
+|---|---|
+| `apps/server/src/lawoss/{register-case.ts,file-operations.ts,folder-intake.ts}`, `packages/types/src/folder-intake.ts`, `apps/app/src/lawoss/lite/{client-folder-panel.tsx,intake-ai.tsx,intake-copy.ts}` | Prípad pomenovaný ako svoj priečinok dostane kartu pri dokumentoch (nie v novom `Spisy/spis-…`), s právnym poriadkom a jazykom z nastavenia praxe. Prečítaný priečinok nezneplatní cudzí pracovný priestor ani poradie zoznamu; panel pri zmene načíta aktuálny beh a skúsi raz. Pomocné súbory LAWOSS sú v zozname označené `helper` a nepočítajú sa medzi dokumenty. |
+| `apps/server/src/opencode-plugins/lawoss-memory-tools.ts`, `lawoss/okf/cockpit.ts` | Stále pokyny agenta uvádzajú povinné polia záznamu a typy, z ktorých sa skladá stránka prípadu. Strany uvedené menom v zázname spisu sa na stránke ukážu. |
+| `apps/app/src/react-app/domains/connections/provider-auth/{provider-auth-modal.tsx,store.ts}`, `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` (`providers.claude_oauth_rejected`), `apps/server/src/opencode-plugins/lawoss-anthropic-auth.ts` | Odmietnuté prihlásenie predplatným Claude ukáže zrozumiteľnú radu namiesto surovej chyby, odoslanie kódu nekončí neošetrenou výnimkou, mŕtvy pokus sa zahodí a dôvod odmietnutia (stav, `retry-after`, skrátené telo) ide do logu enginu. |
+
