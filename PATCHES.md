@@ -5,33 +5,28 @@
 Advokát pripojí českú datovú schránku menom a heslom (produkcia aj testovací czebox). Agent vypíše prijaté a odoslané zprávy, uloží zprávu do prípadu ako nový vstup, vyhľadá schránku a pripraví odoslanie. Prihlasovacie údaje, SOAP volania aj odoslanie ostávajú na serveri. Nový MCP proces nevzniká (rozpočet 2 GB RAM) a engine heslo nikdy nevidí.
 
 - **Heslo.** Je len v šifrovanom trezore servera (`OAuthVault`, záznam `["datove-schranky",1]`) a v uzávere klienta ISDS. Odpovede rout, výpisy, potvrdenia hostiteľa, `runtime.sqlite` ani nastavenia enginu ho neobsahujú (`secret-boundary.test.ts`, `engine-plugin-inventory.test.ts`).
-- **Odoslanie.** Dve nezávislé podmienky: schránka má zapnuté „Povolit odesílání“ a advokát potvrdil presne túto zprávu v natívnom dialógu (`isds.send`). Rozhodnutie sa viaže na SHA-256 z účtu, príjemcu, veci, značiek, príznakov a mena a obsahu každej prílohy. Prílohy sa pred vydaním rozhodnutia čítajú z disku znova, takže zmena počas dialógu skončí `host_decision_stale`. Karta enginu ani YOLO to neobídu. `CreateMessage` sa volá najviac raz a nikdy sa neopakuje.
-- **Import.** Do `<priečinok na nezaradené>/IN-00N/` ide podpísaná ZFO, doručenka (ak ju ISDS vydá), prílohy s bezpečnými menami a `zprava.md`. Riadok vo `VSTUPY.md` má zdroj „datová schránka“ a Originál `DS-<dmID>.zfo`, podľa ktorého sa opakovaný import spozná. Priečinok `IN-00N` sa zakladá výlučne, existujúci sa neprepíše.
+- **Odoslanie.** Dve nezávislé podmienky: schránka má zapnuté „Povolit odesílání“ a advokát potvrdil presne túto zprávu v natívnom dialógu (`isds.send`). Rozhodnutie sa viaže na SHA-256 z účtu, príjemcu, veci, značiek, príznakov a mena a obsahu každej prílohy. Prílohy sa počas dialógu v pamäti nedržia: hašujú sa prúdom, pred vydaním rozhodnutia znova a po schválení sa prečítajú raz a overia proti schválenému hashu, takže zmena počas dialógu aj po ňom skončí `host_decision_stale`. Čítajú sa cez `O_NOFOLLOW` s kontrolou zariadenia a inode; odkaz sa neodošle. Vec a značky nesmú obsahovať riadiace ani bidi znaky. Naraz beží najviac jedno odoslanie (`data_box_send_busy`). Karta enginu ani YOLO to neobídu. `CreateMessage` sa volá najviac raz a nikdy sa neopakuje.
+- **Import.** Do `<priečinok na nezaradené>/IN-00N/` ide podpísaná ZFO, doručenka (ak ju ISDS vydá), prílohy s bezpečnými menami a `zprava.md`. Riadok vo `VSTUPY.md` má zdroj „datová schránka“ a Originál `DS-<dmID>.zfo`, podľa ktorého sa opakovaný import spozná. Priečinok `IN-00N` sa zakladá výlučne, existujúci sa neprepíše; zlyhaný import ho zmaže skôr, než naň odkáže riadok registra.
 - **Plugin enginu** sa načíta, len keď je pripojená aspoň jedna schránka. Po pripojení prvej schránky ho engine dostane pri ďalšom štarte appky; panel to advokátovi povie. Reload enginu zo servera by prerušil bežiace chaty a zmenil systémový text uprostred konverzácie.
 - **Panel** je karta LAWOSS v Nastaveniach › Integrácie vedľa Chevron7, nie záznam v `apps/app/src/app/extensions.ts`: upstream katalóg rozšírení alfa skrýva (`LAWOSS_QUICK_CONNECT_ALLOWLIST`) a jeho detail počíta s MCP serverom.
 
 | Súbor | Zmena |
 |---|---|
-| nové `packages/isds/**` | Typovaný klient ISDS (SOAP v20), parser ZFO, zoznam povolených príloh. Exportuje zdroj ako `@legalwork/types`; odpoveď číta najviac do 48 MB (`too_large`). |
+| nové `packages/isds/**` | Typovaný klient ISDS (SOAP v20), parser ZFO, zoznam povolených príloh. Exportuje zdroj ako `@legalwork/isds`; odpoveď číta najviac do 48 MB (`too_large`). |
 | nové `apps/server/src/lawoss/datove-schranky/**` | Model (`DataBoxAccount` bez hesla, `DataBoxImport`, stavový automat odoslania), trezor, import, odoslanie, routy so zod na hranici, jedna tabuľka chýb ISDS → `ApiError`. `isds-runtime.ts` je jediný import balíka a do `dist` sa balí. |
-| `apps/server/src/server.ts` | +1 import, +1 riadok `registerDataBoxRoutes(...)` za `registerDeadlineRoutes`. |
 | `apps/server/package.json` | `devDependencies` + `@legalwork/isds`; `build` + `bun build src/lawoss/datove-schranky/isds-runtime.ts` (zabalený server nečíta workspace balík, stráži `check-packaged-server-imports.mjs`). |
-| nové `apps/server/src/opencode-plugins/lawoss-datove-schranky-tools.ts`, `lawoss-data-box-client.ts` (+ test) | Nástroje `lawoss_ds_schranky`, `lawoss_ds_zpravy`, `lawoss_ds_hledat`, `lawoss_ds_importovat`, `lawoss_ds_odeslat` (`save: []`). Pevný text pre model. |
-| `apps/server/src/lawoss/engine-plugin-names.ts` | +1 vstup buildu `lawoss-datove-schranky-tools`. |
-| `apps/server/src/legalwork-runtime-config.ts` | +1 import, +1 podmienený riadok v zozname pluginov (`hasDataBoxAccounts`). |
-| `apps/server/src/opencode-plugins/lawoss-integrations.ts` | `lawoss_integrations` vráti aj `dataBoxes` (názov, ID schránky, stav, odosielanie); veta o nich v pevnom texte. |
-| `apps/server/src/lawoss/engine-plugin-inventory.test.ts` | Plugin je v builde vždy, v konfigurácii enginu len s pripojenou schránkou; pripravené súbory enginu sú bez hesla. |
-| nové `apps/app/src/lawoss/domains/integrations/datove-schranky{,-card}.ts(x)`, `apps/app/src/lawoss/i18n/datove-schranky.ts` (+ test) | Panel a texty cs, sk, en, de so statickými kľúčmi. |
-| `apps/app/src/react-app/shell/settings-route.tsx` | +1 import, +1 riadok `<DatoveSchrankyCard />` v `lawossIntro`. |
-| `apps/app/src/app/lib/legalwork-server.ts` | Metóda klienta `lawossDataBoxRequest` (3 riadky pri `lawossYolo`). |
-| `apps/app/src/i18n/locales/{en,de,sk,cs}.ts` | +1 import a +1 spread `datoveSchranky*` v každom jazyku. |
+| `apps/server/src/server.ts`, `legalwork-runtime-config.ts`, `lawoss/engine-plugin-names.ts`, `lawoss/engine-plugin-inventory.test.ts` | +1 riadok `registerDataBoxRoutes(...)` za `registerDeadlineRoutes`; plugin v zozname pluginov len s pripojenou schránkou (`hasDataBoxAccounts`), v builde vždy; pripravené súbory enginu sú bez hesla. |
+| nové `apps/server/src/opencode-plugins/lawoss-datove-schranky-tools.ts`, `lawoss-data-box-client.ts` (+ test); `lawoss-integrations.ts` | Nástroje `lawoss_ds_schranky`, `_zpravy`, `_hledat`, `_importovat`, `_odeslat`; `zpravy`, `hledat` a `odeslat` majú `save: []`. Pevný text pre model. `lawoss_integrations` vráti aj `dataBoxes`. |
+| nové `apps/app/src/lawoss/domains/integrations/datove-schranky{,-card}.ts(x)`, `apps/app/src/lawoss/i18n/datove-schranky.ts` (+ test); `apps/app/src/i18n/locales/{en,de,sk,cs}.ts` | Panel a texty cs, sk, en, de so statickými kľúčmi; v každom jazyku +1 import a +1 spread `datoveSchranky*`. |
+| `apps/app/src/react-app/shell/settings-route.tsx`, `apps/app/src/app/lib/legalwork-server.ts` | +1 riadok `<DatoveSchrankyCard />` v `lawossIntro`; metóda klienta `lawossDataBoxRequest` (3 riadky pri `lawossYolo`). |
 | `apps/desktop/electron/native-locale.mjs`, `host-approvals.mjs`, `host-context-review.mjs` (+ test) | Požiadavka `isds.send` má vlastný nadpis, otázku a tlačidlo „Odeslat“ (`approvalKind`, `approvalCopy`); ostatné požiadavky sa zobrazia ako doteraz. |
-| `lawoss/okf/templates/cs/spis/KOMUNIKACNE-KANALY.md`, `lawoss/okf/bundle/okf.js` | Kanál „Datová schránka“ v postupe kontroly komunikácie. |
-| `lawoss/skills/roztried-spis/SKILL{,.cs}.md`, `apps/app/src/lawoss/okf/bundled-skill-hashes.ts` | `.zfo` uložené cez LAWOSS má `zprava.md` a prílohy; nové hashe tiel skillu. |
+| `lawoss/okf/templates/cs/spis/KOMUNIKACNE-KANALY.md`, `lawoss/okf/bundle/okf.js`, `lawoss/skills/roztried-spis/SKILL{,.cs}.md`, `apps/app/src/lawoss/okf/bundled-skill-hashes.ts` | Kanál „Datová schránka“ v postupe kontroly komunikácie; `.zfo` uložené cez LAWOSS má `zprava.md` a prílohy; nové hashe tiel skillu. |
 
 Pri syncu: `server.ts`, `legalwork-runtime-config.ts`, `settings-route.tsx` a `legalwork-server.ts` majú po jednom až troch riadkoch označených „datové schránky“. Ak upstream zmení `host-approvals.mjs`, zachovať `approvalKind(request.action)` a predvolené zamietnutie.
 
-Neoverené v tejto zmene: skutočné ISDS (ani testovací czebox), natívny dialóg v bežiacej appke, spotreba pamäte pri importe 20 MB zprávy a právne znenie upozornenia o doručení prihlásením.
+Pamäť (syntetická 19,5 MiB zpráva, falošné ISDS v samostatnom procese, `/usr/bin/time -l` max RSS procesu so serverovým kódom): import 1,49 GB a chyba `not_cms` → ~0,31 GB; odoslanie 1,52 GB → ~0,26 GB. Hlavnú časť niesol `fast-xml-parser` na dlhom base64 texte (dlhé base64 sa preto parsujú mimo neho). Je to jeden proces, nie stopa celej appky podľa sekcie „RAM budget“.
+
+Neoverené v tejto zmene: skutočné ISDS (ani testovací czebox, vrátane tvaru požiadaviek s `xsi:nil`), natívny dialóg v bežiacej appke a právne znenie upozornenia o doručení prihlásením.
 
 ## Hlásenie chyby priamo z appky (2026-11-27)
 
