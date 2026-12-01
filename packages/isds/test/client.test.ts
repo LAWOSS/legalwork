@@ -129,7 +129,7 @@ describe("ownerInfo", () => {
     const owner = await client.ownerInfo();
     expect({ ...owner, id: String(owner.id) }).toEqual({ id: "abc1234", name: "Test Osoba", type: "PFO_ADVOK" });
     expect(requests[0]?.url).toEndWith("/DS/DsManage");
-    expect(requests[0]?.body).toContain(`<v20:GetOwnerInfoFromLogin></v20:GetOwnerInfoFromLogin>`);
+    expect(requests[0]?.body).toContain(`<v20:GetOwnerInfoFromLogin><v20:dbDummy></v20:dbDummy></v20:GetOwnerInfoFromLogin>`);
   });
 });
 

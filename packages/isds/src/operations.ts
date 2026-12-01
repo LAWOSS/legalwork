@@ -32,7 +32,7 @@ function decodeBase64(encoded: string | undefined, what: string): Uint8Array {
 export type OwnerInfo = { id: DataBoxId | null; name: string | null; type: string | null };
 
 export async function ownerInfo(call: Call): Promise<OwnerInfo> {
-  const result = await call("GetOwnerInfoFromLogin", "");
+  const result = await call("GetOwnerInfoFromLogin", element("dbDummy", ""));
   const owner = childNode(result, "dbOwnerInfo");
   return { id: readBox(owner).id, name: ownerName(owner), type: field(owner, "dbType") ?? null };
 }
