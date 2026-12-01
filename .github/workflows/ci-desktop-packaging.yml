@@ -8,12 +8,7 @@ on:
   pull_request:
     branches: [dev]
   push:
-    branches: [dev]
-    # Tip docs-only push (#608) znovu spustil Package Smoke počas fronty macos-15 po #607
-    # a pridal druhý konkurujúci mac job. PR spúšťanie ostáva bez paths-ignore (povinná brána).
-    paths-ignore:
-      - 'docs/**'
-      - 'progress.txt'
+    branches: [dev, 'ci/local-macos/pr-[0-9]+/[0-9a-f]+']
   workflow_call:
     inputs:
       runtime_provided:
@@ -33,10 +28,46 @@ permissions:
   contents: read
 
 jobs:
+  pr-verification:
+    if: ${{ !github.event.deleted && github.event_name == 'pull_request' }}
+    uses: ./.github/workflows/ci-pr-verification.yml
+
+  # GitHub can report an empty file diff when creating an acceptance branch on an existing SHA.
+  # Apply the docs-only optimization solely to an ordinary push to dev, outside the event filter.
+  plan:
+    if: >-
+      ${{ !github.event.deleted && github.event_name == 'push' && github.ref == 'refs/heads/dev' &&
+          github.workflow_ref == format('{0}/.github/workflows/ci-desktop-packaging.yml@refs/heads/dev', github.repository) }}
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.scope.outputs.build }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          sparse-checkout: .github/workflows
+      - id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+        shell: bash
+        run: |
+          git fetch --no-tags --filter=blob:none --depth=1 origin "$BEFORE"
+          if git diff --quiet --no-renames "$BEFORE" "$GITHUB_SHA" -- . ':(top,exclude)docs/**' ':(top,exclude)progress.txt'; then
+            echo 'build=false' >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            test "$status" -eq 1
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+          fi
+
   # 🟡 LAWOSS: pri samostatnom behu (PR, push) si balenie runtime izolovaného prostredia
   # postaví samo, len pre platformy z matice a bez sandbox testov (tie bežia v ci-tests).
   sandbox-runtime:
-    if: ${{ !inputs.runtime_provided }}
+    needs: [pr-verification, plan]
+    if: >-
+      ${{ !github.event.deleted && !cancelled() && !inputs.runtime_provided &&
+          (github.event_name != 'pull_request' || (needs.pr-verification.result == 'success' && needs.pr-verification.outputs.source == 'primary')) &&
+          (needs.plan.result == 'skipped' || (needs.plan.result == 'success' && needs.plan.outputs.build == 'true')) }}
     uses: ./.github/workflows/sandbox-runtime.yml
     with:
       targets: linux-x64,win32-x64,win32-arm64,darwin-arm64
@@ -44,7 +75,11 @@ jobs:
   # 🟡 LAWOSS (ADR 0016, MČ 8. 11. 2026): pri samostatnom behu si engine 2.1.4-legalwork.lawoss-project-stop.1
   # zostaví zo zdrojov vývojovou cestou (ad-hoc podpis); volajúci workflow môže dodať vlastný digest.
   opencode-engine:
-    if: ${{ inputs.derivative-manifest-sha256 == '' }}
+    needs: [pr-verification, plan]
+    if: >-
+      ${{ !github.event.deleted && !cancelled() && inputs.derivative-manifest-sha256 == '' &&
+          (github.event_name != 'pull_request' || (needs.pr-verification.result == 'success' && needs.pr-verification.outputs.source == 'primary')) &&
+          (needs.plan.result == 'skipped' || (needs.plan.result == 'success' && needs.plan.outputs.build == 'true')) }}
     permissions:
       contents: read
       actions: read
@@ -53,13 +88,16 @@ jobs:
       build-mode: development
   package-smoke:
     name: Package and launch (${{ matrix.os }})
-    needs: [sandbox-runtime, opencode-engine]
-    if: ${{ !cancelled() && (needs.sandbox-runtime.result == 'success' || needs.sandbox-runtime.result == 'skipped') && (needs.opencode-engine.result == 'success' || needs.opencode-engine.result == 'skipped') }}
-    # An operator provisions one isolated VM for this exact PR merge commit and job attempt.
+    needs: [plan, sandbox-runtime, opencode-engine]
+    if: >-
+      ${{ !github.event.deleted && !cancelled() && (needs.plan.result == 'failure' ||
+          ((needs.sandbox-runtime.result == 'success' || (inputs.runtime_provided && needs.sandbox-runtime.result == 'skipped')) &&
+          (needs.opencode-engine.result == 'success' || (inputs.derivative-manifest-sha256 != '' && needs.opencode-engine.result == 'skipped')))) }}
+    # The host admits only the approved job on the locked acceptance branch or a diagnostic dispatch.
     runs-on: >-
-      ${{ matrix.os == 'macos-15' && github.event_name == 'pull_request' &&
+      ${{ matrix.os == 'macos-15' && (github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)))) &&
           github.repository == 'Omni-Legal-Products/lawoss' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
           vars.LAWOSS_LOCAL_MAC_SHA == github.sha &&
           fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-package"}}',
           github.sha, github.run_id, github.run_attempt)) || matrix.os }}
@@ -76,6 +114,12 @@ jobs:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       MACOS_NOTARIZE: "false"
     steps:
+      - name: Require a successful package plan
+        if: needs.plan.result == 'failure'
+        shell: bash
+        run: |
+          echo 'The dev push path check failed. See the plan job.' >&2
+          exit 1
       - uses: actions/checkout@v6
       - name: Enable Windows long paths
         if: runner.os == 'Windows'
@@ -89,6 +133,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
+          no-cache: ${{ matrix.os == 'windows-11-arm' }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
@@ -197,9 +242,17 @@ jobs:
   isir-native:
     name: Native ISIR (${{ matrix.os }}, nepovinné)
     needs: [sandbox-runtime, opencode-engine]
-    if: ${{ !cancelled() && (needs.sandbox-runtime.result == 'success' || needs.sandbox-runtime.result == 'skipped') && (needs.opencode-engine.result == 'success' || needs.opencode-engine.result == 'skipped') }}
+    if: >-
+      ${{ !github.event.deleted && !cancelled() &&
+          (needs.sandbox-runtime.result == 'success' || (inputs.runtime_provided && needs.sandbox-runtime.result == 'skipped')) &&
+          (needs.opencode-engine.result == 'success' || (inputs.derivative-manifest-sha256 != '' && needs.opencode-engine.result == 'skipped')) }}
     continue-on-error: true
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ matrix.os == 'macos-15' && github.event_name == 'push' && github.event.created &&
+          startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)) &&
+          github.repository == 'Omni-Legal-Products/lawoss' && vars.LAWOSS_LOCAL_MAC_SHA == github.sha &&
+          fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-isir"}}',
+          github.sha, github.run_id, github.run_attempt)) || matrix.os }}
     timeout-minutes: 100
     strategy:
       fail-fast: false
@@ -226,6 +279,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.2
+          no-cache: ${{ matrix.os == 'windows-11-arm' }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
@@ -304,8 +358,16 @@ jobs:
   memory-budget:
     name: RAM budget 2 GB (macos-15)
     needs: [sandbox-runtime, opencode-engine]
-    if: ${{ !inputs.windows-only && !cancelled() && (needs.sandbox-runtime.result == 'success' || needs.sandbox-runtime.result == 'skipped') && (needs.opencode-engine.result == 'success' || needs.opencode-engine.result == 'skipped') }}
-    runs-on: macos-15
+    if: >-
+      ${{ !inputs.windows-only && !github.event.deleted && !cancelled() &&
+          (needs.sandbox-runtime.result == 'success' || (inputs.runtime_provided && needs.sandbox-runtime.result == 'skipped')) &&
+          (needs.opencode-engine.result == 'success' || (inputs.derivative-manifest-sha256 != '' && needs.opencode-engine.result == 'skipped')) }}
+    runs-on: >-
+      ${{ github.event_name == 'push' && github.event.created &&
+          startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)) &&
+          github.repository == 'Omni-Legal-Products/lawoss' && vars.LAWOSS_LOCAL_MAC_SHA == github.sha &&
+          fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-ram"}}',
+          github.sha, github.run_id, github.run_attempt)) || 'macos-15' }}
     timeout-minutes: 60
     defaults:
       run:

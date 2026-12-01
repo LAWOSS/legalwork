@@ -7,6 +7,7 @@ on:
   push:
     branches:
       - dev
+      - 'ci/local-macos/pr-[0-9]+/[0-9a-f]+'
   workflow_dispatch:
     inputs:
       mac_signing_acceptance:
@@ -47,7 +48,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  pr-verification:
+    if: ${{ !github.event.deleted && github.event_name == 'pull_request' }}
+    uses: ./.github/workflows/ci-pr-verification.yml
   changes:
+    needs: pr-verification
+    if: >-
+      ${{ !cancelled() && !github.event.deleted &&
+          (github.event_name != 'pull_request' || (needs.pr-verification.result == 'success' && needs.pr-verification.outputs.source == 'primary')) }}
     runs-on: ubuntu-latest
     outputs:
       app: ${{ steps.scope.outputs.app }}
@@ -293,7 +301,8 @@ jobs:
       fail-fast: false
       matrix:
         # 🟡 LAWOSS: macOS len po zlúčení do dev, PR nečaká na preťažené macOS runnery.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-15"]') }}
+        # An operator-selected acceptance run uses the ordinary PR unit matrix.
+        os: ${{ fromJSON((github.event_name == 'pull_request' || ((github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)))) && vars.LAWOSS_LOCAL_MAC_SHA == github.sha)) && '["ubuntu-latest"]' || '["ubuntu-latest","macos-15"]') }}
 
     steps:
       - name: Checkout
@@ -472,11 +481,11 @@ jobs:
       always() && !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.units == 'true' &&
       !(github.event_name == 'workflow_dispatch' && (inputs.mac_signing_acceptance || inputs.windows_archive_acceptance || inputs.native_source_acceptance))
     # 🟡 LAWOSS: ruleset vyžaduje check `legalwork-tests (macos-15)` — meno z matrix.os.
-    # An operator provisions one isolated VM for this exact PR merge commit and job attempt.
+    # The host admits only the approved job on the locked acceptance branch or a diagnostic dispatch.
     runs-on: >-
-      ${{ matrix.os == 'macos-15' && github.event_name == 'pull_request' &&
+      ${{ matrix.os == 'macos-15' && (github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)))) &&
           github.repository == 'Omni-Legal-Products/lawoss' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
           vars.LAWOSS_LOCAL_MAC_SHA == github.sha &&
           fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-tests"}}',
           github.sha, github.run_id, github.run_attempt)) || matrix.os }}
@@ -697,8 +706,8 @@ jobs:
   # Upstream v0.3.0 súhrnný job; needs ako v upstreame v0.3.9. Povinné kontroly rulesetu sa nemenia.
   ci-result:
     name: Selected checks passed
-    if: always()
-    needs: [changes, documentation, opencode-derivative, unit-tests, legalwork-tests, windows-meetings, windows-drafts, sandbox-runtime, sandbox-engine, signing-inputs, unit-inputs, windows-archive-inputs, windows-archive-acceptance, windows-protected-runtime, windows-desktop-acceptance, mac-signing-acceptance, engine-source-build, desktop-packaging]
+    if: always() && !github.event.deleted && needs.pr-verification.outputs.source != 'locked'
+    needs: [pr-verification, changes, documentation, opencode-derivative, unit-tests, legalwork-tests, windows-meetings, windows-drafts, sandbox-runtime, sandbox-engine, signing-inputs, unit-inputs, windows-archive-inputs, windows-archive-acceptance, windows-protected-runtime, windows-desktop-acceptance, mac-signing-acceptance, engine-source-build, desktop-packaging]
     runs-on: ubuntu-latest
     steps:
       - name: Require every selected check to succeed

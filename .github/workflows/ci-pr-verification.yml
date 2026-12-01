@@ -1,0 +1,38 @@
+name: Zdroj povinných desktopových kontrol
+
+on:
+  workflow_call:
+    outputs:
+      source:
+        description: Workflow event that owns the four matrix checks for this PR head
+        value: ${{ jobs.select.outputs.source }}
+
+permissions: {}
+
+jobs:
+  select:
+    # Freeze one decision for both the displayed job name and its caller's downstream jobs.
+    strategy:
+      matrix:
+        source:
+          - >-
+            ${{ github.event_name == 'pull_request' && github.repository == 'Omni-Legal-Products/lawoss' &&
+                github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.base.ref == 'dev' &&
+                github.event.pull_request.head.repo.full_name == github.repository && vars.LAWOSS_LOCAL_MAC_SHA != '' &&
+                vars.LAWOSS_LOCAL_MAC_SHA == github.event.pull_request.head.sha && 'locked' || 'primary' }}
+    name: ${{ matrix.source == 'locked' && 'Kontroly prevezme zamknutá vetva PR' || 'Kontroly vykoná pôvodný PR' }}
+    runs-on: ubuntu-latest
+    outputs:
+      source: ${{ steps.selection.outputs.source }}
+    steps:
+      - id: selection
+        env:
+          SOURCE: ${{ matrix.source }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
+          if [[ "$SOURCE" == locked ]]; then
+            echo "Štyri povinné maticové kontroly vykoná push na \`ci/local-macos/pr-$PR/$HEAD_SHA\`." >> "$GITHUB_STEP_SUMMARY"
+          fi
