@@ -23,7 +23,7 @@ const BLOCK_TITLE: Record<ViewBlock["family"], string> = {
   corporate: "lawoss.lite.ov_block_corporate",
   ip: "lawoss.lite.ov_block_ip",
 };
-const SECTION_TITLE: Record<SectionId, string> = {
+export const SECTION_TITLE: Record<SectionId, string> = {
   client: "lawoss.lite.ov_s_client", parties: "lawoss.lite.ov_s_parties", responsible: "lawoss.lite.ov_s_responsible", status: "lawoss.lite.ov_s_status",
   phase: "lawoss.lite.ov_s_phase", next_step: "lawoss.lite.ov_s_next_step", next_date: "lawoss.lite.ov_s_next_date", dates: "lawoss.lite.ov_s_dates",
   documents: "lawoss.lite.ov_s_documents", actions: "lawoss.lite.ov_s_actions", court: "lawoss.lite.ov_s_court", case_number: "lawoss.lite.ov_s_case_number",

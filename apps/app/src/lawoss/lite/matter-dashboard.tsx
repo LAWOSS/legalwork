@@ -7,8 +7,11 @@
  */
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Check, Info, MessageSquare } from "lucide-react";
+import { ArrowRight, Check, Info, MessageSquare, Pencil } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { t, type Language } from "@/i18n";
+import { DiagnosticMessage } from "../i18n/diagnostic-message";
 import type { MatterOverview } from "../../../../../lawoss/okf/read";
 import type { MatterViews } from "../../../../../lawoss/okf/views";
 import { formatDay } from "../okf/read-model";
@@ -19,6 +22,7 @@ import type { SourceAccess } from "./matter-views";
 import { deadlinesEmpty, dockActions, factRows, matterAxis, matterNearest, matterRows, matterStage, matterWaiting, partyRows,
   type DashboardCockpit, type DeadlineOrigin, type MatterRow, type TimelineEntry } from "./matter-dashboard-model";
 import { DayBox } from "./pages/today-page";
+import { STAGE_VALUE_MAX, validStageValue, type StageValues } from "./matter-status";
 
 type Text = (key: string, params?: Record<string, string | number>) => string;
 type ReadState = "fresh" | "failed";
@@ -36,14 +40,19 @@ const ORIGIN: Record<DeadlineOrigin, { key: string; tone: string }> = {
   recorded: { key: "origin_recorded", tone: "neutral" },
 };
 
+/** Zápis fázy a ďalšieho kroku do `_STATUS.md`; `original` sú hodnoty, ktoré dlaždica ukazovala. */
+export type SaveStage = (values: StageValues, original: StageValues) => Promise<void>;
+
 /** Tri dlaždice: najbližšia lehota alebo termín, kde vec stojí, čaká na vás. */
-export function MatterTiles({ matter, cockpit, views, readState, todayIso, locale, text, onReveal }: { matter: Pick<MatterOverview, "deadlines" | "openTasks">; cockpit: DashboardCockpit | null; views?: MatterViews; readState: ReadState; todayIso: string; locale: Language; text: Text;
+export function MatterTiles({ matter, cockpit, views, readState, todayIso, locale, text, onReveal, onSaveStage }: { matter: Pick<MatterOverview, "deadlines" | "openTasks">; cockpit: DashboardCockpit | null; views?: MatterViews; readState: ReadState; todayIso: string; locale: Language; text: Text;
   /** Otvorí evidenciu a posunie sa na riadok lehoty (alebo len na evidenciu). */
-  onReveal: (anchor?: string) => void }) {
+  onReveal: (anchor?: string) => void;
+  /** Bez neho (zdroj nie je čerstvo prečítaný) dlaždica „Kde prípad stojí“ úpravu neponúkne. */
+  onSaveStage?: SaveStage }) {
   const known = readState === "fresh" && cockpit !== null;
   return <section className="lw-dnes-tiles lw-pripad-tiles" aria-label={text("tiles_label")}>
     <NearestTile matter={matter} todayIso={todayIso} locale={locale} text={text} known={known} onReveal={onReveal} />
-    <StageTile views={views} readState={readState} text={text} />
+    <StageTile views={views} readState={readState} locale={locale} text={text} onSave={onSaveStage} />
     <WaitingTile cockpit={cockpit} listed={matter.deadlines} todayIso={todayIso} text={text} known={known} onReveal={onReveal} />
   </section>;
 }
@@ -72,8 +81,47 @@ function NearestTile({ matter, todayIso, locale, text, known, onReveal }: { matt
   </button>;
 }
 
-function StageTile({ views, readState, text }: { views?: MatterViews; readState: ReadState; text: Text }) {
+function StageTile({ views, readState, locale, text, onSave }: { views?: MatterViews; readState: ReadState; locale: Language; text: Text; onSave?: SaveStage }) {
   const stage = matterStage(views, readState);
+  const [draft, setDraft] = useState<StageValues | null>(null);
+  const [original, setOriginal] = useState<StageValues>({ phase: "", nextStep: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  if (draft && onSave) {
+    const valid = validStageValue(draft.phase) && validStageValue(draft.nextStep);
+    const changed = draft.phase.trim() !== original.phase || draft.nextStep.trim() !== original.nextStep;
+    const cancel = () => { if (!busy) setDraft(null); };
+    const submit = async (event: FormEvent) => {
+      event.preventDefault();
+      if (busy || !valid || !changed) return;
+      setBusy(true); setError(null);
+      try { await onSave({ phase: draft.phase.trim(), nextStep: draft.nextStep.trim() }, original); setDraft(null); }
+      catch (failure) { console.warn("LAWOSS-lite: case stage save failed", failure); setError(failure); }
+      finally { setBusy(false); }
+    };
+    const field = (key: "phase" | "nextStep", label: string, autoFocus: boolean) => <label className="lw-pripad-stage-field">
+      <span>{label}</span>
+      <Input value={draft[key]} maxLength={STAGE_VALUE_MAX} disabled={busy} autoFocus={autoFocus} aria-invalid={!validStageValue(draft[key]) || undefined}
+        onChange={(event) => { const value = event.currentTarget.value; setDraft((current) => current && { ...current, [key]: value }); }}
+        onKeyDown={(event) => { if (event.key === "Escape") cancel(); }} />
+    </label>;
+    return <div className="lw-dnes-tile lw-pripad-stage" data-lawoss-tile="stage" data-editing="">
+      <form className="lw-pripad-stage-form" onSubmit={(event) => void submit(event)} aria-label={text("stage_edit")}>
+        <span className="lw-dnes-tile-label">{text("pripad_stage")}</span>
+        {field("phase", text("card_phase"), true)}
+        {field("nextStep", text("card_next_step"), false)}
+        <span className="lw-pripad-stage-actions">
+          <Button size="sm" type="submit" disabled={busy || !valid || !changed} aria-busy={busy}>{t("common.save", locale)}</Button>
+          <Button size="sm" variant="ghost" type="button" disabled={busy} onClick={cancel}>{t("common.cancel", locale)}</Button>
+        </span>
+        {error != null ? <span role="alert" className="lw-pripad-stage-error"><DiagnosticMessage value={error} fallback={text("stage_save_failed")} /></span> : null}
+      </form>
+    </div>;
+  }
+  const edit = () => {
+    const shown = { phase: stage.phase ?? "", nextStep: stage.nextStep ?? "" };
+    setOriginal(shown); setDraft(shown); setError(null);
+  };
   return <div className="lw-dnes-tile lw-pripad-stage" data-lawoss-tile="stage" data-state={stage.missing ?? "recorded"}>
     <span className="lw-dnes-tile-label">{text("pripad_stage")}</span>
     {stage.phase ? <span className="lw-pripad-phase-row">
@@ -81,6 +129,7 @@ function StageTile({ views, readState, text }: { views?: MatterViews; readState:
       {stage.stale ? <span className="lw-dnes-pill" data-tone="amber">{text("card_phase_stale")}</span> : null}
     </span> : <span className="lw-pripad-phase" data-muted="">{text(stage.missing === "not_loaded" ? "ov_not_loaded" : "pripad_phase_unrecorded")}</span>}
     {stage.nextStep ? <span className="lw-pripad-next" title={stage.nextStep}><ArrowRight aria-hidden size={14} /><span className="sr-only">{text("card_next_step")}: </span>{stage.nextStep}</span> : null}
+    {onSave && stage.missing !== "not_loaded" ? <button type="button" className="lw-pripad-stage-edit" aria-label={text("stage_edit")} title={text("stage_edit")} onClick={edit} data-lawoss-stage-edit=""><Pencil aria-hidden size={14} /></button> : null}
   </div>;
 }
 
@@ -169,7 +218,7 @@ export function MatterColumns({ matter, cockpit, views, readState, todayIso, loc
 
 function TermsColumn({ cockpit, listed, views, readState, todayIso, locale, text, onReveal }: { cockpit: DashboardCockpit | null; listed: MatterOverview["deadlines"]; views?: MatterViews; readState: ReadState; todayIso: string; locale: Language; text: Text; onReveal: (anchor?: string) => void }) {
   const { rows, more } = matterRows(cockpit, listed, todayIso, ROWS);
-  const empty = deadlinesEmpty(readState, views);
+  const empty = deadlinesEmpty(readState, views, (cockpit?.tasks.length ?? 0) > 0);
   return <section className="lw-dnes-panel lw-pripad-col" aria-labelledby="lw-pripad-terms" data-lawoss-matter-terms="">
     <h2 id="lw-pripad-terms" className="lw-dnes-h2">{text("nav_deadlines_tasks")}</h2>
     {rows.length === 0 ? <p className="lw-dnes-quiet lw-pripad-empty" data-lawoss-deadlines={empty === "empty" ? undefined : empty}>
@@ -196,6 +245,14 @@ function RowView({ row, locale, text, onReveal }: { row: MatterRow; locale: Lang
   }
   // Úloha je len zobrazená: klik otvorí podrobný register, odškrtnutie a práca s ňou idú cez chat.
   const { task } = row;
+  if (row.undated) return <button type="button" className="lw-dnes-item" data-kind="task" data-undated="" onClick={() => onReveal()}>
+    <span className="lw-dnes-dni" data-tone="neutral" aria-hidden><b>·</b></span>
+    <span className="lw-dnes-item-text">
+      <b title={task.title}>{task.title}</b>
+      <span>{text("card_no_date")}{task.assignee ? ` · ${task.assignee}` : ""}</span>
+    </span>
+    <span className="lw-dnes-pill" data-tone="work">{text("origin_work")}</span>
+  </button>;
   return <button type="button" className="lw-dnes-item" data-kind="task" data-invalid={row.daysLeft === null || undefined} onClick={() => onReveal()}>
     <DayBox daysLeft={row.daysLeft} tone={row.tone} text={text} />
     <span className="lw-dnes-item-text">
@@ -266,7 +323,7 @@ export function MatterChats({ conversations, complete, disabled, onContinue, loc
  * bez modelu. Nič sa neodosiela: otvorí sa nový chat prípadu s pripravenou správou.
  */
 export function MatterDock({ text, locale, busy, sourceReady, modelGap, onAction, onAddDocument, onAsk, hint }: { text: Text; locale: Language;
-  busy: DashboardActionId | "ask" | null; sourceReady: boolean; modelGap: MatterModelGap | null;
+  busy: DashboardActionId | "ask" | "setup" | null; sourceReady: boolean; modelGap: MatterModelGap | null;
   onAction: (id: DashboardActionId) => void;
   /** Výber súborov („Pridať dokument“); bez neho ide „Pridať dokument“ ako pokyn asistentovi. */
   onAddDocument?: () => void;

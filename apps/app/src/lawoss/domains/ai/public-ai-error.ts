@@ -9,10 +9,10 @@ type Messages = {
 
 const MESSAGES: Record<Language, Messages> = {
   sk: {
-    public_ai_denied: "Odoslanie ste v okne hostiteľa odmietli. Do modelu sa nič neodoslalo. Chránený kontext zostáva blokovaný.",
+    public_ai_denied: "Odoslanie ste v okne LAWOSS odmietli. Do modelu sa nič neodoslalo. Údaje klientov ostávajú zablokované.",
     public_ai_engine_unavailable: "Spustite spravovaný engine; verejný test bez neho nebeží.",
     public_ai_engine_version: "Spravovaný engine nemá overenú verziu pre verejný test. Aktualizujte alebo reštartujte LAWOSS.",
-    public_ai_provider_unsupported: "Vyberte nastaveného OpenAI-compatible poskytovateľa a jeden z jeho modelov.",
+    public_ai_provider_unsupported: "Vyberte nastaveného poskytovateľa kompatibilného s OpenAI a jeden z jeho modelov.",
     public_ai_target_invalid: "Adresa poskytovateľa musí používať HTTPS alebo byť lokálna (localhost) a nesmie obsahovať prihlasovacie údaje.",
     org_policy_denied: "Politika kancelárie nepovoľuje vlastné pripojenie k verejnému modelu.",
     invalid_public_prompt: "Vyberte poskytovateľa, model a zadajte verejný text (najviac 16 000 znakov).",
@@ -22,10 +22,10 @@ const MESSAGES: Record<Language, Messages> = {
     failed: "Verejnú požiadavku sa nepodarilo dokončiť (kód: {code}).",
   },
   cs: {
-    public_ai_denied: "Odeslání jste v okně hostitele odmítli. Do modelu se nic neodeslalo. Chráněný kontext zůstává blokovaný.",
+    public_ai_denied: "Odeslání jste v okně LAWOSS odmítli. Do modelu se nic neodeslalo. Údaje klientů zůstávají zablokované.",
     public_ai_engine_unavailable: "Spusťte spravovaný engine; veřejný test bez něj neběží.",
     public_ai_engine_version: "Spravovaný engine nemá ověřenou verzi pro veřejný test. Aktualizujte nebo restartujte LAWOSS.",
-    public_ai_provider_unsupported: "Vyberte nastaveného OpenAI-compatible poskytovatele a jeden z jeho modelů.",
+    public_ai_provider_unsupported: "Vyberte nastaveného poskytovatele kompatibilního s OpenAI a jeden z jeho modelů.",
     public_ai_target_invalid: "Adresa poskytovatele musí používat HTTPS nebo být místní (localhost) a nesmí obsahovat přihlašovací údaje.",
     org_policy_denied: "Politika kanceláře nepovoluje vlastní připojení k veřejnému modelu.",
     invalid_public_prompt: "Vyberte poskytovatele, model a zadejte veřejný text (nejvýše 16 000 znaků).",

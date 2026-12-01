@@ -262,6 +262,6 @@ test("existing memory files remain visible beside the typed view", () => {
     scopePaths={["Klienti/ACME/Spisy/A", "Klienti/ACME", "Office"]}
     existingMemorySources={["Klienti/ACME/Spisy/A/MEMORY.md"]} />);
   expect(out).toContain("Klienti/ACME/Spisy/A/MEMORY.md");
-  expect(out).toContain("Additional memory files");
+  expect(out).toContain("Other notes on the case");
   expect(out).toContain('href="/settings/extensions"');
 });

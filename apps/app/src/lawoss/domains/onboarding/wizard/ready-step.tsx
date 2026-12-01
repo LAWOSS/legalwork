@@ -5,7 +5,7 @@
  * obrazovkami bez modelu a pri AI hraniciach; usporiadanie podľa tabuľky cez `createReorganizeFlow`.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleAlert, CircleCheck, CircleHelp, Loader2, MessageSquare, UserRound } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleHelp, CircleMinus, Loader2, MessageSquare, UserRound } from "lucide-react";
 import { useLocale } from "@/i18n/use-locale";
 import { toggledLeave, triageApply, triageReplan, type TriageClient, type TriagePreview } from "../../roztriedenie/api";
 import { friendlyError, useTriageText } from "../../roztriedenie/triage-page";
@@ -31,6 +31,7 @@ const ICON: Record<StatusTone, ReactNode> = {
   warn: <CircleAlert className="size-3.5" />,
   checking: <Loader2 className="size-3.5 animate-spin" />,
   unknown: <CircleHelp className="size-3.5" />,
+  off: <CircleMinus className="size-3.5" />,
 };
 
 const FIX_TEXT = { folder: "readyFixFolder", ai: "readyFixAi", approvals: "readyFixApprovals" } as const;

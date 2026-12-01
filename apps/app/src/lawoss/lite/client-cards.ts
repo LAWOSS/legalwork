@@ -5,7 +5,7 @@
  */
 import { daysBetween, isOfficeFile, type MatterInput, type MatterOverview, type UpcomingDeadline } from "../../../../../lawoss/okf/read";
 import { pendingInputs } from "../../../../../lawoss/okf/inputs";
-import type { MatterViews } from "../../../../../lawoss/okf/views";
+import type { MatterViews, SectionId, ViewFamily } from "../../../../../lawoss/okf/views";
 import { deadlineText, isCalendarDay } from "../okf/view-rules";
 import type { OkfClient } from "../okf/read-model";
 import { folderInputs, isFiled } from "./inputs-model";
@@ -16,7 +16,75 @@ export const CARDS_SHOWN = 6;
 
 export type CardTerm = { kind: "deadline" | "work"; date: string; title: string; overdue: boolean };
 /** Fáza a ďalší krok z `_STATUS.md`; `stale` = ručný stav je starší než pamäť. */
-export type CardStatus = { phase?: string; nextStep?: string; stale?: true };
+export type CardStatus = { phase?: string; nextStep?: string; stale?: true; against?: string;
+  /** Vec je konanie: druhá strana je protistrana („proti“). Pri korporátnej veci alebo transakcii je to len druhá strana. */
+  dispute?: true; facts?: readonly CardFact[];
+  /** Najviac štyri posledné datované udalosti prípadu (`caseEvents`), od najstaršej; bez udalostí pole chýba. */
+  events?: readonly CardEvent[] };
+/** Udalosť z histórie záznamu prípadu (`## History`): deň, text a voliteľný druh. */
+export type CardEvent = { date: string; text: string; kind?: string };
+/** Riadok karty z rodiny pohľadu prípadu: sekcia (názov sa prekladá pri vykreslení) a jej prvé hodnoty. */
+export type CardFact = { section: SectionId; value: string };
+
+/**
+ * Čo karta ukáže podľa druhu veci. Konanie má pojednávania, podania a rozhodnutia, korporátna vec subjekty a zmenu, duševné vlastníctvo práva
+ * a registrácie; vec bez rozpoznanej rodiny (poradenstvo, trestná, rodinná) ostane pri zúčastnených osobách.
+ * Karta nikdy nepredpokladá spor ani sumu: ukáže len to, čo súbory prípadu nesú.
+ */
+const FACT_SECTIONS: Readonly<Record<ViewFamily, readonly SectionId[]>> = {
+  // Súd a spisovú značku už nesie päta karty; z konania ide na kartu to, čo sa v ňom deje.
+  procedural: ["hearings", "filings", "decisions"],
+  corporate: ["entities", "change", "milestones"],
+  ip: ["rights", "registrations"],
+};
+const FACTS_SHOWN = 2;
+
+/** Protistrana (ak ju prípad má) a najviac dva riadky z rodín pohľadu; iba zaznamenané sekcie. */
+export function cardDetails(views: Pick<MatterViews, "base" | "blocks">): Pick<CardStatus, "against" | "dispute" | "facts"> {
+  const parties = views.base.sections.find((section) => section.id === "parties");
+  const opposing = parties?.status === "recorded" ? parties.items.filter((item) => item.tags?.includes("role:counterparty")).map((item) => item.label) : [];
+  const facts: CardFact[] = [];
+  for (const block of views.blocks) {
+    if (block.family === "base") continue;
+    for (const id of FACT_SECTIONS[block.family]) {
+      const section = block.sections.find((candidate) => candidate.id === id);
+      if (section?.status !== "recorded" || !section.items.length || facts.length >= FACTS_SHOWN) continue;
+      facts.push({ section: id, value: section.items.slice(0, 2).map((item) => item.label).join(", ") + (section.items.length > 2 ? ` +${section.items.length - 2}` : "") });
+    }
+  }
+  const dispute = views.blocks.some((block) => block.family === "procedural");
+  return { ...(opposing.length ? { against: opposing.join(", ") } : {}), ...(opposing.length && dispute ? { dispute: true as const } : {}), ...(facts.length ? { facts } : {}) };
+}
+
+export const EVENTS_SHOWN = 4;
+
+/**
+ * Os udalostí karty: datované udalosti z vlastných záznamov prípadu (nie zdedených z klienta či kancelárie, inak by
+ * tá istá udalosť bola na každej karte). Udalosti s druhom (`kind`) majú prednosť; bez nich všetky. Len platné dni,
+ * bez duplicít, najviac `limit` posledných, zoradené od najstaršej. Nič sa nevymýšľa: bez histórie prázdne pole.
+ */
+export function caseEvents(input: Pick<MatterInput, "path" | "records" | "recordFiles">, limit = EVENTS_SHOWN): CardEvent[] {
+  // Cesty zo servera a cesta prípadu môžu mať rôzny Unicode tvar (macOS NFD): porovnáva sa v NFC.
+  const root = `${input.path.normalize("NFC")}/`;
+  const own = input.records.filter((record) => {
+    const file = input.recordFiles?.[record.id];
+    return !file || file.normalize("NFC").startsWith(root);
+  });
+  const seen = new Set<string>();
+  const all = own.flatMap((record) => record.timeline).flatMap((entry): CardEvent[] => {
+    const date = entry.date.trim().slice(0, 10);
+    const text = entry.text.trim();
+    const key = `${date}\u0000${text}`;
+    if (!isCalendarDay(date) || !text || seen.has(key)) return [];
+    seen.add(key);
+    return [{ date, text, ...(entry.kind?.trim() ? { kind: entry.kind.trim() } : {}) }];
+  });
+  const kinded = all.filter((event) => event.kind);
+  const pool = kinded.length ? kinded : all;
+  const byDate = (a: CardEvent, b: CardEvent) => a.date.localeCompare(b.date) || a.text.localeCompare(b.text, "cs");
+  return limit > 0 ? [...pool].sort(byDate).slice(-limit) : [];
+}
+
 /** `invalid`: pôvodný text neplatného dátumu úlohy alebo lehoty prípadu (N-A7-4), na overenie. */
 export type CaseCard = { matter: MatterOverview; term?: CardTerm; invalid?: string; status: CardStatus };
 

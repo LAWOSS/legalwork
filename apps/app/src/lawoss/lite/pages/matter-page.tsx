@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 import { MatterTitleEditor } from "../matter-title-editor";
 import { writeMatterTitle } from "../matter-title";
+import { saveCaseStage, type StageValues } from "../matter-status";
 import { DiagnosticMessage } from "../../i18n/diagnostic-message";
 import { revalidateScopeTarget } from "../../okf/scope-target";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
@@ -32,7 +33,7 @@ import { loadCaseCard, locateCaseFile, saveCaseViewTags } from "../case-files";
 import { usePageNavigation } from "../../shell/use-page-navigation";
 import { workspaceViewRoute } from "@/react-app/shell/workspace-routes";
 import { buildTimeline, counterparty, headerKind } from "../matter-dashboard-model";
-import { MatterAxis, MatterChats, MatterColumns, MatterDock, MatterTiles, TimelineList, type DashboardActionId } from "../matter-dashboard";
+import { MatterAxis, MatterChats, MatterColumns, MatterDock, MatterTiles, TimelineList, type DashboardActionId, type SaveStage } from "../matter-dashboard";
 import { liteText } from "./today-page";
 import "./lite.css";
 import "./okf-glass.css";
@@ -74,7 +75,7 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
   const [params] = useSearchParams();
   const { connection } = useOkfConnection();
   const running = useRef(false);
-  const [busy, setBusy] = useState<ActionId | "ask" | null>(null);
+  const [busy, setBusy] = useState<ActionId | "ask" | "setup" | null>(null);
   const [error, setError] = useState<unknown>(null);
   // „+ Nový rozhovor“ v bočnom strome zlyhal a priviedol sem: povedať to (pod tým aj medzera v modeli, ak je).
   const location = useLocation();
@@ -102,7 +103,7 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
   const input = data.inputs.find((entry) => entry.path === matter.path);
 
   // Rýchla akcia alebo vlastná veta z poľa chatu: tie isté kontroly a ten istý nový chat prípadu s pripravenou správou.
-  async function onAction(id: ActionId | "ask", request = "") {
+  async function onAction(id: ActionId | "ask" | "setup", request = "") {
     if (running.current || !matter || !target || meta.failed || !canActOnSource(data, target.workspace.id) || modelGap) return;
     const identity = { title: matter.title, matterRef: matter.matterRef, path: target.selected.path };
     const prompt = id === "ask" ? freeTextPrompt(request, identity, locale) : quickActionPrompt(id, identity, locale);
@@ -169,6 +170,20 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
     } finally { running.current = false; }
   }
 
+  // Fáza a ďalší krok z dlaždice: len dva ručné riadky `_STATUS.md` prípadu, s kontrolou, že súbor ukazuje to, čo advokát videl.
+  async function saveStage(values: StageValues, original: StageValues) {
+    if (!connection || !target || !sourceReady || !matter || running.current) throw new Error("scope_changed");
+    running.current = true;
+    try {
+      const current = await revalidateScopeTarget(scope, connection, target.workspace.id);
+      const fresh = current.read.inputs.find(item => item.path === target.selected.path);
+      const status = locateCaseFile(scope, [matter.path, "_STATUS.md"].filter(Boolean).join("/"), current.workspace.id);
+      if (!fresh || !status) throw new Error("case_changed");
+      await saveCaseStage(current.connection.client, current.workspace.id, status.path, { input: fresh, problems: current.read.problems }, values, original, today());
+      await queries.invalidateQueries({ queryKey: ["okf-overview"] });
+    } finally { running.current = false; }
+  }
+
   async function onSaveViews(before: string, families: ViewFamily[] | null) {
     if (running.current || !matter?.cardPath || !ownerId || !connection || !sourceReady) throw new Error("source_not_ready");
     running.current = true;
@@ -190,12 +205,12 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
   } : undefined;
 
   // Kľúč podľa veci: pri prechode na inú vec sa záložka, zvýraznenie aj potvrdenia vynulujú.
-  return <LiteMatterView key={matter.path} matter={matter} cockpit={cockpit} busy={busy} error={error} onAction={(id) => void onAction(id)} onAsk={(request) => void onAction("ask", request)}
+  return <LiteMatterView key={matter.path} matter={matter} cockpit={cockpit} busy={busy} error={error} onAction={(id) => void onAction(id)} onAsk={(request) => void onAction("ask", request)} onSetup={() => void onAction("setup")}
     documentsHref={ownerId ? workspaceViewRoute(ownerId, "files") : undefined}
     conversations={conversations.items} conversationsComplete={conversations.status !== "ready" || conversations.complete}
     conversationsError={conversations.status === "error" ? conversations.retry ?? (() => {}) : undefined} onContinue={(c) => void onContinue(c)}
     onFiles={(files) => void onFiles(files)} saved={saved} modelGap={modelGap} sourceReady={sourceReady}
-    onRename={sourceReady ? rename : undefined} views={views} access={access} viewsEdit={viewsEdit} readState={meta.failed || (target && !canActOnSource(data, target.workspace.id)) ? "failed" : "fresh"}
+    onRename={sourceReady ? rename : undefined} onSaveStage={sourceReady ? saveStage : undefined} views={views} access={access} viewsEdit={viewsEdit} readState={meta.failed || (target && !canActOnSource(data, target.workspace.id)) ? "failed" : "fresh"}
     scopePaths={input?.scopePaths}
     existingMemorySources={input?.existingMemorySources}
     truths={Object.fromEntries((input?.records ?? []).map((record) => [record.id, record.truth]))}
@@ -203,7 +218,7 @@ export function LiteMatterBody({ data, meta, scope, navigate }: { data: OkfReadR
     meta={meta} focusDeadline={params.get("lehota")} />;
 }
 
-export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, conversations = [], conversationsComplete = true, conversationsError, onContinue, onFiles, saved = null, modelGap = null, sourceReady = true, scopePaths = [], existingMemorySources = [], truths = {}, client, meta, focusDeadline = null, views, access, onRename, viewsEdit, readState = "fresh", documentsHref }: {
+export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, onSetup, conversations = [], conversationsComplete = true, conversationsError, onContinue, onFiles, saved = null, modelGap = null, sourceReady = true, scopePaths = [], existingMemorySources = [], truths = {}, client, meta, focusDeadline = null, views, access, onRename, onSaveStage, viewsEdit, readState = "fresh", documentsHref }: {
   matter: MatterOverview;
   /** Prehľad podľa oblasti a typu práce (`buildMatterViews`); bez neho záložka ostane pri pevných sekciách. */
   views?: MatterViews;
@@ -214,10 +229,14 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
   /** Oprava rozpoznaného typu zápisom do karty prípadu. */
   viewsEdit?: ViewsEdit;
   onRename?: (title: string, original: string) => Promise<void>;
+  /** Zápis fázy a ďalšieho kroku do `_STATUS.md` z dlaždice „Kde prípad stojí“; bez neho sa úprava neponúkne. */
+  onSaveStage?: SaveStage;
   scopePaths?: readonly string[];
   existingMemorySources?: readonly string[];
   cockpit: LiteCockpit | null;
-  busy: ActionId | "ask" | null;
+  busy: ActionId | "ask" | "setup" | null;
+  /** Prázdny spis: asistent prejde dokumenty a navrhne záznamy (rýchla akcia `setup`). */
+  onSetup?: () => void;
   error: unknown;
   onAction: (id: ActionId) => void;
   /** Vlastná veta z poľa chatu: nový chat prípadu s pripravenou správou (rovnako ako rýchla akcia). */
@@ -331,6 +350,8 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
   const olderTimeline = recentPast < 0 ? [] : timeline.slice(recentPast + 1 + TIMELINE_PAST_LIMIT);
   const kind = headerKind(views, matter);
   const against = counterparty(cockpit?.parties ?? []);
+  // „proti“ len pri konaní, rovnako ako karta v Prehľade klienta: rozhoduje pohľad konania; kým pohľady nie sú načítané, evidovaný súd.
+  const dispute = views ? views.blocks.some((block) => block.family === "procedural") : Boolean(matter.court);
 
   return (
     <div className="lw-matter lw-pripad" data-lawoss-lite="matter" data-dragging={dragging || undefined}
@@ -355,7 +376,7 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
             {matter.matterRef}<span className="lw-matter-copy-state" aria-live="polite">{copied === "ok" ? text("copied") : copied === "failed" ? text("copy_failed") : ""}</span>
           </button> : null}
           {matter.court ? <span className="lw-dnes-pill">{matter.court}</span> : null}
-          {against ? <span className="lw-dnes-pill" data-lawoss-matter-against="">{text("pripad_against", { name: against })}</span> : null}
+          {against ? <span className="lw-dnes-pill" data-lawoss-matter-against="">{text(dispute ? "pripad_against" : "card_other_party", { name: against })}</span> : null}
         </p>
       </header>
 
@@ -367,6 +388,12 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
           <Link to={AI_SETTINGS_PATH}>{text("model_gap_open")}</Link>
         </div>
       ) : null}
+      {onSetup && !modelGap && sourceReady && cockpit && cockpit.facts.length === 0 && cockpit.parties.length === 0 && cockpit.tasks.length === 0 ? (
+        <div className="lw-matter-setup" data-lawoss-matter-setup="">
+          <div><b>{text("setup_title")}</b><p>{text("setup_body")}</p></div>
+          <button type="button" className="lw-matter-setup-go" disabled={busy !== null} onClick={onSetup}>{text("setup_action")}</button>
+        </div>
+      ) : null}
       {error ? <div className="lw-status err" role="alert"><DiagnosticMessage value={error} fallback={text("action_error_generic")} /></div> : null}
       {conversationsError ? <div className="lw-status warn" role="status" data-lawoss-lite="conversations-error">
         <span>{text("tree_load_error")}</span> <button type="button" className="lw-matter-action" onClick={conversationsError}>{text("state_retry")}</button>
@@ -374,7 +401,7 @@ export function LiteMatterView({ matter, cockpit, busy, error, onAction, onAsk, 
       {onFiles ? <input ref={fileInput} type="file" multiple hidden data-lawoss-lite="intake-input"
         onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ""; onFiles(files); }} /> : null}
 
-      <MatterTiles matter={matter} cockpit={cockpit} views={views} readState={readState} todayIso={now} locale={locale} text={text} onReveal={showInRegister} />
+      <MatterTiles matter={matter} cockpit={cockpit} views={views} readState={readState} todayIso={now} locale={locale} text={text} onReveal={showInRegister} onSaveStage={onSaveStage} />
       <MatterAxis timeline={timeline} eventCount={cockpit?.events?.length ?? 0} locale={locale} text={text} />
       <MatterColumns matter={matter} cockpit={cockpit} views={views} readState={readState} todayIso={now} locale={locale} text={text} onReveal={showInRegister} onKnown={showKnown} documentsHref={documentsHref} access={access} />
       <MatterChats conversations={conversations} complete={conversationsComplete} disabled={!sourceReady || busy !== null} onContinue={onContinue} locale={locale} text={text} />

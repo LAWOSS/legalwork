@@ -113,10 +113,11 @@ export function StepScreen({ step, title, lead, art, nav, children, details, det
   );
 }
 
-export type StatusTone = "ok" | "missing" | "warn" | "checking" | "unknown";
+/** `off`: zámerne nepripojené (napr. bez poskytovateľa AI); stav, nie chyba, preto nie červená. */
+export type StatusTone = "ok" | "missing" | "warn" | "checking" | "unknown" | "off";
 
-/** Stav vždy ikonou aj slovom (Hotové / Chýba / Pozor / Overujem / Neoverené), farba je len doplnok. */
-const TONE_TEXT: Record<StatusTone, WizardTextKey> = { ok: "stateOk", missing: "stateMissing", warn: "stateWarn", checking: "stateChecking", unknown: "stateUnknown" };
+/** Stav vždy ikonou aj slovom (Hotové / Chýba / Pozor / Overujem / Neoverené / Nepripojené), farba je len doplnok. */
+const TONE_TEXT: Record<StatusTone, WizardTextKey> = { ok: "stateOk", missing: "stateMissing", warn: "stateWarn", checking: "stateChecking", unknown: "stateUnknown", off: "aiNotConnected" };
 
 export function StatusBadge({ text, tone, icon }: { text: WizardText; tone: StatusTone; icon: ReactNode }) {
   return (

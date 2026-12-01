@@ -61,6 +61,7 @@ import { visibleExistingClientModes } from "../../feature-flags";
 import { clientTitleOf, resolveOpenClient, type OpenClientReader } from "../../okf/open-client";
 import type { LegalworkServerClient } from "@/app/lib/legalwork-server";
 import { readActiveWorkspaceId } from "@/react-app/shell/session-memory";
+import { scopeWindowTitle } from "./window-title";
 import { workspaceProjectRoute } from "@/react-app/shell/workspace-routes";
 import { LawossWordmark } from "../../shell/wordmark";
 import lawossMark from "../../../../../../lawoss/brand/lawoss-mark.svg";
@@ -598,6 +599,11 @@ export function LawossWelcomePage({
   // Tok z bočného panela (Pridať priečinok, Usporiadať podľa OKF, nový klient či vec) po dokončenom
   // onboardingu nie je hlavná cesta: bez hlavičky krokov a bez Späť (viedlo by na krok Kancelária), so Zrušiť.
   const sidebarFlow = hasCompletedOnboarding && (initialStep !== undefined || initialRoot !== undefined);
+  // Živý test 30. 11. 2026: počas sprievodcu ostával titulok okna z predošlej stránky („Dnes“); stránka ho nenastavovala.
+  useEffect(() => {
+    if (sidebarFlow || typeof document === "undefined") return;
+    return scopeWindowTitle(document, t("lawoss.shell.setup", locale));
+  }, [sidebarFlow, locale]);
   const [profile, setProfile] = useState<OnboardingProfile | null>(null);
   // Staré kroky (voľba OKF, kancelária, balíky) vedú na Priečinok už pri prvom vykreslení, nie až po načítaní profilu.
   // Priečinok z odkazu (`?root=`) v hlavnej ceste otvorí rovno krok „Toto sme našli“.
