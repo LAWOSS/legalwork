@@ -49,6 +49,13 @@ export function registerDataBoxRoutes(options: {
   const host = options.host ?? createHostDecisionPort(options.approvals, config);
   // One message is tens of megabytes while it is decoded; a second download waits instead of doubling that (RAM budget).
   const oneAtATime = createConcurrencyLimiter(1);
+  // A send holds its attachments and waits for the lawyer, possibly for minutes; a second one is refused, not queued.
+  let sending = false;
+  const sendAlone = async <T>(work: () => Promise<T>): Promise<T> => {
+    if (sending) throw new ApiError(409, "data_box_send_busy", "Another data message is being sent from this app. Wait until it is finished, then try again.");
+    sending = true;
+    try { return await work(); } finally { sending = false; }
+  };
 
   /** Every handler parses its input with zod and speaks ISDS only through here, so both failures get one shape. */
   const route = (method: string, path: string, auth: "client" | "host-token", handler: (ctx: RequestContext) => Promise<Response>) =>
@@ -119,8 +126,8 @@ export function registerDataBoxRoutes(options: {
     const workspace = await workspaceOf(ctx);
     const input = sendBodySchema.parse(await body(ctx));
     const id = box(ctx);
-    return jsonResponse(sendResponse(await store.use(id, (client, account) => sendDataMessage({
+    return jsonResponse(sendResponse(await sendAlone(() => store.use(id, (client, account) => sendDataMessage({
       host, client, account, currentAccount: () => store.get(id), workspace: { id: workspace.id, path: workspace.path }, signal: ctx.request.signal,
-    }, input))));
+    }, input)))));
   });
 }

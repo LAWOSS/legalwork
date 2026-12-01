@@ -130,7 +130,11 @@ export type DataBoxImport =
     deliveryInfo: "saved" | "unavailable"; unreadableFiles: string[];
   };
 
-export type PreparedAttachment = { name: string; path: string; mimeType: string; sha256: string; bytes: Uint8Array };
+/** An attachment as approved: its content is hashed while streaming and read again only after the approval. */
+export type PreparedAttachment = { name: string; path: string; mimeType: string; sha256: string; size: number; identity: FileIdentity };
+
+/** Device and inode of the file that was checked, so a later read can prove it opened the same file. */
+export type FileIdentity = { dev: number; ino: number };
 
 export type PreparedMessage = {
   accountId: DataBoxAccountId;

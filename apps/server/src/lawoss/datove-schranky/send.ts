@@ -7,14 +7,16 @@
  * výsledok to povie (`delivery: "unknown"`) a nič sa neopakuje.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, readFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { constants } from "node:fs";
+import { lstat, open, realpath } from "node:fs/promises";
+import { basename, join, relative, resolve } from "node:path";
 import { ApiError } from "../../errors.js";
 import { isSensitiveWorkspacePath, resolveWorkspaceFilePath } from "../filesystem-boundary.js";
 import type { HostDecisionPort, HostDecisionReceipt } from "../host-decision.js";
 import { isdsApiError } from "./errors.js";
 import {
   IsdsFailure, MAX_MESSAGE_BYTES, attachmentFormat, safeAttachmentName, type IsdsClient, type IsdsFailureDetail, type MessageId,
+  type OutgoingFile,
 } from "./isds-runtime.js";
 import { line, matterFolder, plain, resolveMatter, shownPath, writeCreateOnly, type Matter } from "./matter.js";
 import {
@@ -26,35 +28,81 @@ export const SEND_ACTION = "isds.send";
 
 const refused = (code: string, message: string, status = 400) => new ApiError(status, code, message);
 
-async function readAttachment(root: string, child: string): Promise<Omit<PreparedAttachment, "sha256" | "bytes"> & { size: number }> {
+const MAX_ATTACHMENT_ERROR = () => refused("data_box_too_large", "The attachments exceed the 20 MB limit of a data message.", 413);
+const NO_FOLLOW = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+
+/**
+ * The checked location of one attachment: inside the client's folder, not a link, not a credential or app
+ * metadata file under its canonical name either, of an allowed type and not empty.
+ */
+async function locateAttachment(root: string, child: string): Promise<Omit<PreparedAttachment, "sha256">> {
   if (isSensitiveWorkspacePath(child)) throw refused("data_box_attachment_forbidden", "This file cannot be sent from the app.", 403);
   const path = await resolveWorkspaceFilePath(root, child).catch(() => {
     throw refused("data_box_attachment_outside", "Attachments must be files inside this client's folder.");
   });
+  if ((await lstat(resolve(root, child)).catch(() => null))?.isSymbolicLink()) throw refused("data_box_attachment_link", `The attachment ${basename(child)} is a link; choose the file itself.`);
+  if (isSensitiveWorkspacePath(relative(await realpath(root), path))) throw refused("data_box_attachment_forbidden", "This file cannot be sent from the app.", 403);
   const info = await lstat(path).catch(() => null);
   if (!info?.isFile()) throw refused("data_box_attachment_missing", `The attachment ${basename(child)} is not a file.`, 404);
   const name = safeAttachmentName(basename(path));
   const format = attachmentFormat(name);
   if (!format) throw refused("data_box_attachment_format", `The file type of ${name} cannot be sent in a data message.`);
   if (info.size === 0) throw refused("data_box_attachment_empty", `The attachment ${name} is empty.`);
-  return { name, path, mimeType: format.mimeType, size: info.size };
+  return { name, path, mimeType: format.mimeType, size: info.size, identity: { dev: info.dev, ino: info.ino } };
 }
 
-/** Reads the attachments from disk. Sizes are checked from metadata first, so an oversized set is never loaded. */
-async function loadAttachments(root: string, children: readonly string[]): Promise<PreparedAttachment[]> {
-  const files = [];
-  for (const child of children) files.push(await readAttachment(root, child));
-  if (new Set(files.map((file) => file.name.toLowerCase())).size !== files.length) throw refused("data_box_attachment_names", "Two attachments have the same file name.");
-  if (files.reduce((sum, file) => sum + file.size, 0) > MAX_MESSAGE_BYTES) throw refused("data_box_too_large", "The attachments exceed the 20 MB limit of a data message.", 413);
-  const loaded: PreparedAttachment[] = [];
-  let total = 0;
-  for (const file of files) {
-    const bytes = await readFile(file.path);
-    total += bytes.byteLength;
-    if (total > MAX_MESSAGE_BYTES) throw refused("data_box_too_large", "The attachments exceed the 20 MB limit of a data message.", 413);
-    loaded.push({ name: file.name, path: file.path, mimeType: file.mimeType, bytes, sha256: createHash("sha256").update(bytes).digest("hex") });
+/**
+ * Reads the file the location check saw: opened without following a link and confirmed by device and inode.
+ * `consume` gets each chunk; nothing beyond `limit` bytes is read.
+ */
+async function readChecked(file: Pick<PreparedAttachment, "path" | "identity">, limit: number, consume: (chunk: Uint8Array) => void): Promise<number> {
+  const changed = () => refused("data_box_attachment_missing", `The attachment ${basename(file.path)} changed while it was read.`, 404);
+  const handle = await open(file.path, NO_FOLLOW).catch(() => { throw changed(); });
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.dev !== file.identity.dev || info.ino !== file.identity.ino) throw changed();
+    const buffer = Buffer.allocUnsafe(Math.min(1024 * 1024, limit + 1));
+    let total = 0;
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.byteLength, null);
+      if (bytesRead === 0) return total;
+      total += bytesRead;
+      if (total > limit) throw MAX_ATTACHMENT_ERROR();
+      consume(buffer.subarray(0, bytesRead));
+    }
+  } finally {
+    await handle.close();
   }
-  return loaded;
+}
+
+/** Checks and hashes the attachments without keeping their content. Sizes are checked from metadata first. */
+async function prepareAttachments(root: string, children: readonly string[]): Promise<PreparedAttachment[]> {
+  const files = [];
+  for (const child of children) files.push(await locateAttachment(root, child));
+  if (new Set(files.map((file) => file.name.toLowerCase())).size !== files.length) throw refused("data_box_attachment_names", "Two attachments have the same file name.");
+  if (files.reduce((sum, file) => sum + file.size, 0) > MAX_MESSAGE_BYTES) throw MAX_ATTACHMENT_ERROR();
+  const prepared: PreparedAttachment[] = [];
+  let budget = MAX_MESSAGE_BYTES;
+  for (const file of files) {
+    const hash = createHash("sha256");
+    const size = await readChecked(file, budget, (chunk) => hash.update(chunk));
+    budget -= size;
+    prepared.push({ ...file, size, sha256: hash.digest("hex") });
+  }
+  return prepared;
+}
+
+/** The approved files, read once after the approval; another file or another hash means the approval is stale. */
+async function approvedFiles(attachments: readonly PreparedAttachment[]): Promise<OutgoingFile[] | null> {
+  const files: OutgoingFile[] = [];
+  for (const file of attachments) {
+    const bytes = Buffer.allocUnsafe(file.size);
+    let filled = 0;
+    const read = await readChecked(file, file.size, (chunk) => { bytes.set(chunk, filled); filled += chunk.byteLength; }).catch(() => -1);
+    if (read !== file.size || createHash("sha256").update(bytes).digest("hex") !== file.sha256) return null;
+    files.push({ name: file.name, mimeType: file.mimeType, bytes });
+  }
+  return files;
 }
 
 async function recipientName(client: IsdsClient, body: SendBody): Promise<string | null> {
@@ -67,7 +115,7 @@ const kilobytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024))} k
 
 /** The native dialog. Every value passes `plain`, so no field can add a line or reorder the text around it. */
 export function decisionText(account: DataBoxAccount, message: PreparedMessage): { summary: string; description: string } {
-  const total = message.attachments.reduce((sum, file) => sum + file.bytes.byteLength, 0);
+  const total = message.attachments.reduce((sum, file) => sum + file.size, 0);
   const refs = message.references;
   const optional = (label: string, value: string | null) => value ? [`${label}: ${plain(value)}`] : [];
   return {
@@ -153,7 +201,7 @@ export async function sendDataMessage(deps: SendDependencies, body: SendBody): P
     },
     flags: { personalDelivery: body.doVlastnichRukou },
   };
-  const message: PreparedMessage = { ...envelope, recipientName: await recipientName(client, body), attachments: await loadAttachments(workspace.path, body.prilohy) };
+  const message: PreparedMessage = { ...envelope, recipientName: await recipientName(client, body), attachments: await prepareAttachments(workspace.path, body.prilohy) };
   const bindingHash = sendBindingHash(message);
   const trail: SendPhase[] = ["prepared"];
 
@@ -165,7 +213,7 @@ export async function sendDataMessage(deps: SendDependencies, body: SendBody): P
       workspaceId: workspace.id, action: SEND_ACTION, operationId, bindingHash, ...decisionText(account, message),
       paths: message.attachments.map((file) => file.path),
       // A file that vanished or became unreadable while the dialog was open is a changed message, not an error.
-      readCurrentBindingHash: () => loadAttachments(workspace.path, body.prilohy).then((attachments) => sendBindingHash({ ...envelope, attachments }), () => "changed"),
+      readCurrentBindingHash: () => prepareAttachments(workspace.path, body.prilohy).then((attachments) => sendBindingHash({ ...envelope, attachments }), () => "changed"),
     }, deps.signal);
   } catch (error) {
     if (error instanceof ApiError && error.code === "host_decision_stale") { advance(trail, "awaiting_host_decision", "stale"); return { trail, phase: "stale" }; }
@@ -176,13 +224,15 @@ export async function sendDataMessage(deps: SendDependencies, body: SendBody): P
     && await deps.host.validateReceipt(receipt, { workspaceId: workspace.id, operationId, action: SEND_ACTION, bindingHash })
     && (await deps.currentAccount()).allowSend;
   if (!allowed) { advance(trail, "awaiting_host_decision", "denied"); return { trail, phase: "denied", reason: "denied" }; }
+  const files = await approvedFiles(message.attachments);
+  if (!files) { advance(trail, "awaiting_host_decision", "stale"); return { trail, phase: "stale" }; }
 
   advance(trail, "awaiting_host_decision", "sending");
   let id: MessageId;
   try {
     id = await client.createMessage({
       recipient: message.recipient, annotation: message.annotation,
-      files: message.attachments.map((file) => ({ name: file.name, mimeType: file.mimeType, bytes: file.bytes })),
+      files,
       ...(envelope.references.senderRefNumber ? { senderRefNumber: envelope.references.senderRefNumber } : {}),
       ...(envelope.references.senderIdent ? { senderIdent: envelope.references.senderIdent } : {}),
       ...(envelope.references.recipientRefNumber ? { recipientRefNumber: envelope.references.recipientRefNumber } : {}),

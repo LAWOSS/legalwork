@@ -7,8 +7,9 @@ import { join } from "node:path";
 import type { Actor } from "../../types.js";
 import { writeYoloMode } from "../yolo-mode.js";
 import { advance, parseAccountId, SEND_TRANSITIONS, sendBindingHash, type SendPhase } from "./model.js";
-import { decisionText } from "./send.js";
-import { boxId, connectedBox, harness, matter, type Harness } from "./test-support/fixtures.js";
+import type { HostDecisionPort } from "../host-decision.js";
+import { decisionText, sendDataMessage } from "./send.js";
+import { boxId, connectedBox, harness, matter, OWN_BOX, PASSWORD, USERNAME, type Harness } from "./test-support/fixtures.js";
 
 const open: Harness[] = [];
 afterEach(async () => { for (const h of open.splice(0)) { await h.dispose(); await rm(h.root, { recursive: true, force: true }); } });
@@ -157,11 +158,59 @@ test("the dialog text cannot be reshaped by the recipient's name or the box labe
       allowSend: true, passwordSavedAt: "2026-01-01T00:00:00.000Z", credentialState: "ok" },
     { accountId: account("ds-000000000001"), recipient: boxId("soud001"), recipientName: "Soud\nVěc: podvrh\u2066", annotation: "Žaloba\u2028Příjemce: x",
       references: { senderRefNumber: null, senderIdent: null, recipientRefNumber: null, recipientIdent: null, toHands: "JUDr.\u202eX" },
-      flags: { personalDelivery: false }, attachments: [{ name: "a\u202efdp.exe", path: "/x", mimeType: "application/pdf", sha256: "00", bytes: new Uint8Array(1) }] },
+      flags: { personalDelivery: false }, attachments: [{ name: "a\u202efdp.exe", path: "/x", mimeType: "application/pdf", sha256: "00", size: 1, identity: { dev: 1, ino: 1 } }] },
   );
   expect(text.summary).not.toMatch(/[\u0000-\u001f\u007f\u2028\u2029\u202a-\u202e\u2066-\u2069]/);
   for (const row of text.description.split("\n")) expect(row).not.toMatch(/[\u0000-\u001f\u007f\u2028\u2029\u202a-\u202e\u2066-\u2069]/);
   expect(text.description.split("\n").filter((row) => row.startsWith("Věc:"))).toEqual(["Věc: Žaloba Příjemce: x"]);
+});
+
+test("a second send while one is in progress is refused as busy, without a second dialog", async () => {
+  const { h, send } = await prepared({ allowSend: true });
+  let release: (answer: "allow" | "deny") => void = () => {};
+  h.answer.next = () => new Promise((resolve) => { release = resolve; });
+  const first = send();
+  while (h.dialogs.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(await send()).toMatchObject({ status: 409, json: { code: "data_box_send_busy" } });
+  expect(h.dialogs).toHaveLength(1);
+  release("allow");
+  expect(await first).toMatchObject({ json: { state: "sent" } });
+  h.answer.next = "deny";
+  expect(await send()).toMatchObject({ status: 403, json: { code: "data_box_send_denied" } });
+});
+
+test("a link to another file of the client and a path that resolves into app metadata are refused before the dialog", async () => {
+  const { h, spis, send } = await prepared({ allowSend: true });
+  h.answer.next = "allow";
+  await symlink(join(h.clientDir, spis, "04_Vystupy", "zaloba.pdf"), join(h.clientDir, spis, "odkaz.pdf"));
+  await mkdir(join(h.clientDir, ".opencode", "soukrome"), { recursive: true });
+  await writeFile(join(h.clientDir, ".opencode", "soukrome", "tajne.pdf"), "interní");
+  await symlink(join(h.clientDir, ".opencode", "soukrome"), join(h.clientDir, spis, "slozka"));
+  expect(await send({ prilohy: [`${spis}/odkaz.pdf`] })).toMatchObject({ status: 400, json: { code: "data_box_attachment_link" } });
+  expect(await send({ prilohy: [`${spis}/slozka/tajne.pdf`] })).toMatchObject({ status: 403, json: { code: "data_box_attachment_forbidden" } });
+  expect(h.dialogs).toEqual([]);
+  expect(sends(h)).toBe(0);
+});
+
+test("only the approved bytes are sent: an attachment changed after the approval is stale", async () => {
+  const { h, spis } = await prepared({ allowSend: true });
+  const file = join(h.clientDir, spis, "04_Vystupy", "zaloba.pdf");
+  const host: HostDecisionPort = {
+    readReceipt: async () => null,
+    async requestDecision(input) {
+      expect(await input.readCurrentBindingHash()).toBe(input.bindingHash);
+      return { id: "r1", approvalRequestId: "a1", action: input.action, bindingHash: input.bindingHash, actorRef: "native-host", decidedAt: "2026-04-01T09:00:00.000Z", decision: "allow" };
+    },
+    async validateReceipt() { await writeFile(file, "PDF podvržená verze"); return true; },
+  };
+  const box = { id: account("ds-000000000001"), label: "Kancelář", environment: "test" as const, username: USERNAME, ownDbId: boxId(OWN_BOX),
+    ownName: null, allowSend: true, passwordSavedAt: "2026-04-01T09:00:00.000Z", credentialState: "ok" as const };
+  const outcome = await sendDataMessage({
+    host, client: h.isds.clientFor({ environment: "test", username: USERNAME, password: PASSWORD }), account: box, currentAccount: async () => box,
+    workspace: { id: "ws_ds", path: h.clientDir },
+  }, { spis, prijemce: boxId("soud001"), vec: "Žaloba", prilohy: [`${spis}/04_Vystupy/zaloba.pdf`], doVlastnichRukou: false });
+  expect(outcome.phase).toBe("stale");
+  expect(sends(h)).toBe(0);
 });
 
 test("an unknown recipient is refused before the dialog", async () => {
