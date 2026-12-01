@@ -1,5 +1,24 @@
 # LAWOSS downstream patches
 
+## Hromadný import marketplace z GitHubu a popisky konektorov SLV a Sagasu (2026-12-01)
+
+Import balíkov ChatGPT/Claude vedel z marketplace s viacerými balíkmi nainštalovať len jeden balík naraz, teda pri 52 balíkoch 52× náhľad, kontrolu a inštaláciu (a vyše sto volaní GitHub API pri limite 60 za hodinu bez tokenu). Nová akcia `POST /workspace/:id/plugin-imports/install-many` načíta zdroj raz a vybrané balíky inštaluje postupne tými istými krokmi ako jednotlivý import (`preparePluginImport`, `assertImportable`, `reviewedPluginImport` pod `withPluginImportLock`, `installPluginImport`). Každý vybraný balík nesie odtlačok, ktorý advokát videl v náhľade; balík zmenený po náhľade sa neinštaluje (`plugin_preview_changed`). Balík s rovnakým odtlačkom a rovnakým prevodom na workflow ako nainštalovaná kópia sa preskočí, zablokovaný alebo chybný balík nezastaví ostatné. Import ako workflow ostáva po jednom balíku, lebo prevod sa volí pre každý balík. Schválenie zápisu sa pýta raz za celý import. Žiadna adresa cudzieho marketplace nie je v kóde.
+
+| Súbor | Zmena |
+|---|---|
+| nové `apps/server/src/lawoss/plugin-import-bulk{,.test}.ts` | Parsovanie požiadavky (`items` s koreňom a odtlačkom, 1 až 200) a postupná inštalácia s výsledkom `installed`/`skipped`/`blocked`/`failed`. Test s lokálnym GitHub API a MCP: jedno stiahnutie snapshotu, zablokovaný balík nezastaví ostatné, spoločný konektor je raz, druhý beh všetko preskočí. |
+| `apps/server/src/server.ts` | +1 import a trasa `install-many` vedľa `preview`/`install`: rovnaká autorizácia, politiky organizácie podľa vybraných balíkov, jedno `requireApproval`, audit za každý balík, obnova MCP raz na konci. |
+| `packages/types/src/plugin-import.ts` | Typy `PluginImportBulkRequest` a `PluginImportBulkResult`. |
+| `apps/app/src/app/lib/legalwork-server.ts`, `apps/app/src/react-app/domains/settings/state/extensions-store.ts`, `apps/app/src/react-app/shell/settings-route.tsx` | Klient `installPluginImports` (limit 10 min), funkcia obchodu a jej odovzdanie dialógu (+1 riadok). |
+| `apps/app/src/react-app/domains/settings/pages/plugin-import-dialog.tsx` | Voliteľné `installPluginImports` v `PluginImportStore`. Pri viacerých balíkoch a dostupnom hromadnom importe sa namiesto tlačidiel balíkov zobrazí `PluginImportBulk`; počas potvrdenia, importu a súhrnu sa skryje náhľad jedného balíka a päta dialógu. |
+| nové `apps/app/src/lawoss/domains/marketplace/plugin-import-bulk.tsx` (+ test `apps/app/tests/lawoss-plugin-import-bulk.test.tsx`), texty v `apps/app/src/lawoss/i18n/integrations.ts` | Zaškrtávanie, **Vybrať všetko**, **Importovať vybrané (N)**, súhrn pred importom s potvrdením čiastočných balíkov, priebeh a výsledok pre každý balík. |
+| `apps/app/src/lawoss/domains/marketplace/mcp-servers.ts` (+ test) | Tabuľka známych externých serverov (`slv` → „Salvia (SLV)“, `sagasu` → „Sagasu“) podľa pôvodného mena aj importovaného mena `…-plugin-<global\|8 hex>-<server>-<6 hex>`; `connectorTitle` a zdroj nástroja v chate. |
+| `apps/app/src/react-app/domains/settings/pages/plugin-import-presentation.ts`, `apps/app/src/app/mcp-connect-state.ts` | +1 import a 1 riadok v každom: `pluginImportConnectorName` a `mcpAuthEntryFromServer` dávajú konektoru najprv `connectorTitle`. Všetky zobrazenia mena konektora (detail balíka, Konektory, okno prihlásenia, vytvorenie balíka) tak ukazujú „Salvia (SLV)“ namiesto „Slv“ (overené v appke 1. 12. 2026). |
+| `apps/server/src/plugin-imports.ts` (+ test v `plugin-imports.test.ts`) | `slug(value, max)` skracuje meno a až potom odstráni koncovú pomlčku. Predtým `slug(name).slice(0, 20)` a `slice(0, 32)` nechali na konci pomlčku (`cizinecke-a-azylove--…`) a engine taký skill zahodil ako neplatný kebab-case; pri importe `riha-legal-plugins` to boli 2 z 52 skillov. Opravu ponúknuť upstreamu. |
+| `lawoss/user-guide/{sk,cs}/import-z-githubu.md`, `lawoss/user-guide/{sk,cs}/{index,integracie}.md`, `apps/server/src/core-skills.ts` | Návod na import celého marketplace a prihlásenie ku konektorom; zabudovaná príručka pregenerovaná (`pnpm docs:generate`). |
+
+Pri synchronizácii zachovať trasu `install-many` v `server.ts`, voliteľné `installPluginImports` v `PluginImportStore` a vetvu `PluginImportBulk` v dialógu.
+
 ## Linux unit-tests: kroky nad `apps/server/dist` len po builde servera (2026-12-01)
 
 Po #641 padol push `99e0aa593` (len CI súbory, `engine=false`) o krok ďalej: `Verify private desktop engine authentication after server build` nenašiel `apps/server/dist/embedded.js`. Rovnakú závislosť majú natívne ISIR testy (`bootstrap`, `provider` importujú `apps/server/dist`) a kontrola `check-packaged-server-imports.mjs`.

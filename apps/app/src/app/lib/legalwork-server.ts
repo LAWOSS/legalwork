@@ -13,7 +13,7 @@ import { LegalMemoryPermissionsSchema, type LegalMemoryPermissionReply } from "@
 import type { CalendarEventDraft } from "@legalwork/types/calendar-event-draft";
 import type { EmailDraft } from "@legalwork/types/email-draft";
 import type { ConnectorWriteSetting } from "@legalwork/types/connectors";
-import type { PluginCreateOptions, PluginCreateRequest, PluginImportCandidate, PluginImportPreview, PluginImportProvider, PluginImportRequest, PluginImportUpdate } from "@legalwork/types/plugin-import";
+import type { PluginCreateOptions, PluginCreateRequest, PluginImportBulkRequest, PluginImportBulkResult, PluginImportCandidate, PluginImportPreview, PluginImportProvider, PluginImportRequest, PluginImportUpdate } from "@legalwork/types/plugin-import";
 import type { ResearchDatabaseSetup } from "@legalwork/types/legal-research";
 import type { WikiSuggestion, WikiSuggestionInput, WikiContribution } from "@legalwork/types/wiki-suggestions";
 import type { ProjectFileSource, ProjectFileLink } from "@legalwork/types/project-files";
@@ -2534,6 +2534,9 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
       requestJson<{ items: PluginImportPreview[] }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/plugin-imports/preview`, { token, hostToken, method: "POST", body: payload, timeoutMs: 120000 }),
     installPluginImport: (workspaceId: string, payload: PluginImportRequest) =>
       requestJson<LegalworkCloudPluginInstallResult & { preview: PluginImportPreview }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/plugin-imports/install`, { token, hostToken, method: "POST", body: payload, timeoutMs: 120000 }),
+    // 🟡 LAWOSS: hromadný import z marketplace, PATCHES.md.
+    installPluginImports: (workspaceId: string, payload: PluginImportBulkRequest) =>
+      requestJson<{ items: PluginImportBulkResult[] }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/plugin-imports/install-many`, { token, hostToken, method: "POST", body: payload, timeoutMs: 600_000 }),
     previewClaudePlugin: (workspaceId: string, payload: { url: string; ref?: string }) =>
       requestJson<{ preview: LegalworkClaudePluginPreview }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/claude-plugins`, {
         token,

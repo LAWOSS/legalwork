@@ -112,6 +112,17 @@ describe("complete plugin imports", () => {
     await expect(planPluginCreation(config, root, { name: "Unsafe", skills: ["linked"], connectors: [] })).rejects.toMatchObject({ code: "invalid_plugin_import" });
     expect((await readInstalledCloudPlugins(config, GLOBAL_MCP_ID)).plugins).toEqual({});
   }));
+  test("long skill names stay valid kebab-case after truncation", async () => {
+    const files = {
+      ".claude-plugin/plugin.json": JSON.stringify({ name: "cizinecke-a-azylove-pravo" }),
+      "skills/cizinecke-a-azylove-pravo/SKILL.md": "---\nname: cizinecke-a-azylove-pravo\ndescription: Cizinecké právo\n---\nText.",
+      "skills/franchising/SKILL.md": "---\nname: franchising-distribuce-obchodni-zastoupeni\ndescription: Franchising\n---\nText.",
+    };
+    const [plan] = await resolvePluginImports(request(files), "/project");
+    const names = plan!.preview.components.filter(item => item.type === "skill").map(item => item.installedName);
+    expect(names).toHaveLength(2);
+    for (const name of names) expect(name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+  });
   test("routine connector setup and automatic naming do not become compatibility notes", async () => {
     const files = {
       ".claude-plugin/plugin.json": JSON.stringify({ name: "setup", onboardingSkill: "help", mcpServers: {

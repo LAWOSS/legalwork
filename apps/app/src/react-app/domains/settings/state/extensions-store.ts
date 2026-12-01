@@ -1,4 +1,4 @@
-import type { PluginCreateRequest, PluginImportPreview, PluginImportProvider, PluginImportRequest } from "@legalwork/types/plugin-import";
+import type { PluginCreateRequest, PluginImportPreview, PluginImportBulkRequest, PluginImportProvider, PluginImportRequest } from "@legalwork/types/plugin-import";
 import * as React from "react";
 
 import { applyEdits, modify } from "jsonc-parser";
@@ -578,6 +578,10 @@ export function createExtensionsStore(options: {
     const target = await pluginImportTarget();
     const result = await target.client.installPluginImport(target.id, { ...request, scope: "global" });
     return result.preview;
+  }
+  async function installPluginImports(request: PluginImportRequest, items: PluginImportBulkRequest["items"]) {
+    const target = await pluginImportTarget();
+    return (await target.client.installPluginImports(target.id, { ...request, scope: "global", items })).items;
   }
   async function refreshPluginImport(preview: PluginImportPreview) {
     await options.refreshConnectors?.(preview.components.filter(component => component.type === "mcp").map(component => component.installedName));
@@ -2125,6 +2129,7 @@ export function createExtensionsStore(options: {
     createWorkflowPlugin,
     previewPluginImports,
     installPluginImport,
+    installPluginImports,
     refreshPluginImport,
     previewClaudePlugin,
     installClaudePlugin,

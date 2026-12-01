@@ -1,6 +1,7 @@
 import type { PluginCreateConnector, PluginImportCandidate, PluginImportPreview } from "@legalwork/types/plugin-import";
 import { t } from "@/i18n";
 import type { ImportedPlugin } from "@/app/lib/extension-imports";
+import { connectorTitle } from "@/lawoss/domains/marketplace/mcp-servers";
 
 /** Creation adds one new connector; copied connectors keep their existing sign-in flow. */
 export function createdPluginSignInConnector(plugin: ImportedPlugin, connector: PluginCreateConnector | undefined): string | undefined {
@@ -34,6 +35,8 @@ export function pluginImportSkillName(skill: { name: string; path: string }): st
 }
 
 export function pluginImportConnectorName(name: string): string {
+  const known = connectorTitle(name);
+  if (known) return known;
   const imported = name.match(/^.+-[a-f0-9]{8}-plugin-(?:global|[a-f0-9]{8})-(.+)-[a-f0-9]{6}$/i);
   return imported ? pluginImportName({ name: imported[1] }) : name;
 }

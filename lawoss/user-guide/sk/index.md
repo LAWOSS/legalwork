@@ -19,6 +19,7 @@ Pojmy v aplikácii:
 | Nový chat, prílohy, skilly v chate, schvaľovanie zmien, YOLO Mode | [Chaty](chaty.md) |
 | Pripojenie poskytovateľa AI, výber modelu, AI hranice, OCR skenov | [AI a modely](ai-a-modely.md) |
 | LAWOSS Marketplace, MCP konektory, skilly, pluginy, úložisko súborov | [Integrácie](integracie.md) |
+| Import celého marketplace z GitHubu, prihlásenie ku konektorom | [Import z GitHubu](import-z-githubu.md) |
 | Ostatné nastavenia: jazyk, oprávnenia, tajné údaje, aktualizácie | [Nastavenia](nastavenia.md) |
 | Úlohy, Workflows, Vyhodnotenia, Tabuľková kontrola, Doplnky Office | [Pokročilý režim](pokrocily-rezim.md) |
 | Kde je ktorá obrazovka | [Mapa obrazoviek](obrazovky.md) |

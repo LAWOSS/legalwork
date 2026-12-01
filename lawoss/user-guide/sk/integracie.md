@@ -38,7 +38,7 @@ Konektory z balíkov LAWOSS Marketplace sú označené ako **Plugin: LAWOSS Mark
 
 V Nastaveniach otvorte **Skills**. Skill je návod pre agenta na opakovanú prácu. V chate ho vyberiete napísaním `/`. Osobný skill otvoríte kliknutím na jeho názov a zmeníte cez **Upraviť**. Tlačidlo **Pridať** vytvorí nový skill.
 
-Cez **Importovať skills** vyberiete kompatibilný balík z miestnej inštalácie ChatGPT alebo Claude, priečinok, ZIP alebo repozitár na GitHube. Pred uložením skontrolujte jeho obsah. Import neprihlasuje cloudový účet a neprenáša históriu chatov.
+Cez **Importovať skills** vyberiete kompatibilný balík z miestnej inštalácie ChatGPT alebo Claude, priečinok, ZIP alebo repozitár na GitHube. Pred uložením skontrolujte jeho obsah. Import neprihlasuje cloudový účet a neprenáša históriu chatov. Celý marketplace z GitHubu naimportujete naraz podľa návodu [Import z GitHubu](import-z-githubu.md).
 
 ## Pluginy
 

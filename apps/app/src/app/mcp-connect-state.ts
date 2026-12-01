@@ -3,6 +3,7 @@ import { MCP_QUICK_CONNECT, type McpDirectoryInfo } from "./constants";
 import type { McpServerEntry, McpStatus } from "./types";
 import { classifyMcpOAuthError } from "./mcp-oauth-errors";
 import { connectorUsesOAuth, isCredentialHeader } from "@legalwork/types/connector-config";
+import { connectorTitle } from "@/lawoss/domains/marketplace/mcp-servers";
 
 /** The saved connection is authoritative; the directory supplies display metadata. */
 export function mcpAuthEntryFromServer(entry: McpServerEntry): McpDirectoryInfo {
@@ -11,7 +12,7 @@ export function mcpAuthEntryFromServer(entry: McpServerEntry): McpDirectoryInfo 
   );
   return {
     ...catalog,
-    name: catalog?.name ?? entry.name.replace(/^.+-[a-f0-9]{8}-plugin-(?:global|[a-f0-9]{8})-(.+)-[a-f0-9]{6}$/i, "$1").replace(/[-_]+/g, " ").replace(/\b\w/g, letter => letter.toUpperCase()),
+    name: catalog?.name ?? connectorTitle(entry.name) ?? entry.name.replace(/^.+-[a-f0-9]{8}-plugin-(?:global|[a-f0-9]{8})-(.+)-[a-f0-9]{6}$/i, "$1").replace(/[-_]+/g, " ").replace(/\b\w/g, letter => letter.toUpperCase()),
     description: catalog?.description ?? "",
     id: entry.name,
     serverName: entry.name,

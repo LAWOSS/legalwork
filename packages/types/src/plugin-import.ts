@@ -42,6 +42,11 @@ export type PluginImportPreview = {
 };
 export type PluginImportRequest = { source: PluginImportSource; root?: string; scope: PluginImportScope; detectFormat?: boolean; digest?: string; validationId?: string; recheck?: boolean; acknowledgePartial?: boolean; asWorkflow?: boolean; workflowSkillsOnly?: boolean; convertPluginSkills?: boolean; workflowSkillPaths?: string[] };
 
+/** One marketplace item from a bulk import. `skipped` means the same package digest is already installed. */
+export type PluginImportBulkResult = { root: string; name: string; status: "installed" | "skipped" | "blocked" | "failed"; code?: string; message?: string };
+/** Each selected root carries the digest the user saw, so a source that changed after review is not installed. */
+export type PluginImportBulkRequest = PluginImportRequest & { items: Array<{ root: string; digest: string }> };
+
 export type PluginImportUpdate = Pick<PluginImportRequest, "source" | "scope" | "asWorkflow" | "convertPluginSkills" | "workflowSkillPaths"> & { root: string; changed: boolean; preview: PluginImportPreview };
 
 /** A new MCP connection, optionally bundled with existing skills and connectors. */

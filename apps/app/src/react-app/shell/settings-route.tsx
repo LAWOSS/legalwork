@@ -1591,6 +1591,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
     discoverPluginImports: (provider) => extensionsStore.discoverPluginImports(provider),
     previewPluginImports: (request) => extensionsStore.previewPluginImports(request),
     installPluginImport: (request) => extensionsStore.installPluginImport(request),
+    installPluginImports: (request, items) => extensionsStore.installPluginImports(request, items),
     refreshPluginImport: async (preview) => {
       await extensionsStore.refreshPluginImport(preview);
       await nativeIntegrationsRefresh.current().catch((error) => toast.error(describeRouteError(error)));

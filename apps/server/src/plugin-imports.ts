@@ -39,7 +39,7 @@ export function parsePluginImportRequest(value: unknown): PluginImportRequest {
 function fail(message: string): never { throw new ApiError(400, "invalid_plugin_import", message); }
 function record(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
 function str(value: unknown): string | null { return typeof value === "string" && value.trim() ? value.trim() : null; }
-function slug(value: string): string { return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48).replace(/-+$/, "") || "plugin"; }
+function slug(value: string, max = 48): string { return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, max).replace(/-+$/, "") || "plugin"; }
 function safePath(value: string): string {
   const name = value.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/$/, "");
   if (!name || name.startsWith("/") || /^[a-z]:/i.test(name) || name.includes("\0") || name.split("/").some(part => !part || part === ".." || part === "." || /[:<>"|?*]/.test(part) || /[ .]$/.test(part) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(part))) fail(`Unsafe plugin path: ${value}`);
@@ -247,7 +247,7 @@ function bundledConnectorFiles(files: PackageFiles, request: PluginImportRequest
     if (!configPaths.has(file.path) && !["plugin.json", ".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".app.json"].includes(file.path)) resources.set(file.path, file);
   }
   const contents = {
-    [legacyPath]: { name: `connector-${slug(selector.name).slice(0, 32)}-${identity}`, version: manifest.version, interface: { displayName: selector.name.replace(/[-_]+/g, " ").replace(/\b\w/g, letter => letter.toUpperCase()), shortDescription: `Connector from ${pluginLabel}` } },
+    [legacyPath]: { name: `connector-${slug(selector.name, 32)}-${identity}`, version: manifest.version, interface: { displayName: selector.name.replace(/[-_]+/g, " ").replace(/\b\w/g, letter => letter.toUpperCase()), shortDescription: `Connector from ${pluginLabel}` } },
     ".mcp.json": { mcpServers: { [selector.name]: { ...selected, enabled: false } } },
     "LEGALWORK-CONNECTOR-SOURCE.json": { provider: request.source.provider, plugin: pluginName, pluginRoot: selector.pluginRoot, connector: selector.name },
   };
@@ -293,7 +293,7 @@ function planPluginFiles(files: PackageFiles, root: string, target: { provider: 
     const documentKey = `${type}:${sourcePath}`;
     if (sourceDocuments.has(documentKey)) return;
     sourceDocuments.add(documentKey);
-    let installedName = `${slug(name).slice(0, 20)}-${createHash("sha256").update(id).digest("hex").slice(0, 8)}-${slug(originalName).slice(0, 32)}`;
+    let installedName = `${slug(name, 20)}-${createHash("sha256").update(id).digest("hex").slice(0, 8)}-${slug(originalName, 32)}`;
     const asWorkflow = type === "skill" && Boolean(target.asWorkflow) && (target.origin?.workflowSkillPaths === undefined || target.origin.workflowSkillPaths.includes(sourcePath));
     if (asWorkflow) installedName = `workflow-assistant-${installedName}`.slice(0, 64).replace(/-+$/, "");
     if (seen.has(`${type}:${installedName}`)) {
