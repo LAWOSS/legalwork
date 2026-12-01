@@ -44,7 +44,7 @@ export const datoveSchrankyEn = {
 
 export const datoveSchrankyCs = {
   "lawoss.datove_schranky.title": "Datové schránky",
-  "lawoss.datove_schranky.description": "Připojte datovou schránku (ISDS) uživatelským jménem a heslem. Agent pak umí vypsat zprávy, uložit je do spisu a s vaším svolením připravit zprávu k odeslání.",
+  "lawoss.datove_schranky.description": "Připojte datovou schránku (ISDS) uživatelským jménem a heslem. Agent pak umí vypsat zprávy, uložit je do případu a s vaším svolením připravit zprávu k odeslání.",
   "lawoss.datove_schranky.storage_hint": "Heslo je uloženo šifrovaně jen v tomto počítači. Agent ho nikdy nevidí.",
   "lawoss.datove_schranky.delivery_hint": "Čtení zpráv znamená přihlášení do datové schránky. Přihlášením se čekající zprávy mohou stát doručenými a začnou běžet jejich lhůty.",
   "lawoss.datove_schranky.empty": "Není připojena žádná datová schránka.",
@@ -87,7 +87,7 @@ export const datoveSchrankyCs = {
 
 export const datoveSchrankySk = {
   "lawoss.datove_schranky.title": "Dátové schránky (ČR)",
-  "lawoss.datove_schranky.description": "Pripojte českú dátovú schránku (ISDS) používateľským menom a heslom. Agent potom vie vypísať správy, uložiť ich do spisu a s vaším súhlasom pripraviť správu na odoslanie.",
+  "lawoss.datove_schranky.description": "Pripojte českú dátovú schránku (ISDS) používateľským menom a heslom. Agent potom vie vypísať správy, uložiť ich do prípadu a s vaším súhlasom pripraviť správu na odoslanie.",
   "lawoss.datove_schranky.storage_hint": "Heslo je uložené šifrovane len v tomto počítači. Agent ho nikdy nevidí.",
   "lawoss.datove_schranky.delivery_hint": "Čítanie správ znamená prihlásenie do dátovej schránky. Prihlásením sa čakajúce správy môžu stať doručenými a začnú plynúť ich lehoty.",
   "lawoss.datove_schranky.empty": "Nie je pripojená žiadna dátová schránka.",
@@ -130,7 +130,7 @@ export const datoveSchrankySk = {
 
 export const datoveSchrankyDe = {
   "lawoss.datove_schranky.title": "Datenpostfächer (datové schránky)",
-  "lawoss.datove_schranky.description": "Verbinden Sie ein tschechisches Datenpostfach (ISDS) mit Benutzername und Passwort. Der Agent kann dann Nachrichten auflisten, in eine Akte speichern und mit Ihrer Erlaubnis eine Nachricht zum Senden vorbereiten.",
+  "lawoss.datove_schranky.description": "Verbinden Sie ein tschechisches Datenpostfach (ISDS) mit Benutzername und Passwort. Der Agent kann dann Nachrichten auflisten, in einem Fall speichern und mit Ihrer Erlaubnis eine Nachricht zum Senden vorbereiten.",
   "lawoss.datove_schranky.storage_hint": "Das Passwort wird nur auf diesem Computer verschlüsselt gespeichert. Der Agent sieht es nie.",
   "lawoss.datove_schranky.delivery_hint": "Das Lesen von Nachrichten bedeutet eine Anmeldung im Datenpostfach. Durch die Anmeldung können wartende Nachrichten als zugestellt gelten und ihre Fristen beginnen.",
   "lawoss.datove_schranky.empty": "Kein Datenpostfach ist verbunden.",
