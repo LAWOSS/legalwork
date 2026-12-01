@@ -28,7 +28,7 @@ test("lawoss_memory posts the case folder of this chat to its own client and nev
   try {
     const plugin = await lawossNativePlugin(MemoryTools);
     // Reading has its own tool; writing is lawoss_memory_write with one card (N-A7-10).
-    expect(Object.keys(plugin.tool)).toEqual([LAWOSS_MEMORY_TOOL, "lawoss_memory_write", "lawoss_memory_deadline", "lawoss_new_client", "lawoss_integrations"]);
+    expect(Object.keys(plugin.tool)).toEqual([LAWOSS_MEMORY_TOOL, "lawoss_memory_write", "lawoss_office_memory_write", "lawoss_memory_deadline", "lawoss_new_client", "lawoss_integrations"]);
     const tool = plugin.tool.lawoss_memory;
     const wire = z.fromJSONSchema(JSON.parse(JSON.stringify(tool.input)));
     expect(wire.safeParse({ action: "write" }).success).toBe(false);
@@ -158,6 +158,46 @@ test("lawoss_memory_write with scope client and lawoss_memory_deadline: one card
       { ...context, ask: async () => { throw new Error("rejected"); } })).rejects.toThrow("rejected");
     expect(bodies.slice(sent)).toHaveLength(1);
     expect(bodies[sent]?.apply).toBeUndefined();
+  } finally {
+    server.stop(true);
+    if (oldUrl === undefined) delete process.env.LEGALWORK_SERVER_URL; else process.env.LEGALWORK_SERVER_URL = oldUrl;
+    adoptWikiAgentSecret(oldToken);
+  }
+});
+
+test("koord. #115: lawoss_office_memory_write asks its own card with the server's approver, never takes a name from the agent, then applies", async () => {
+  const oldUrl = process.env.LEGALWORK_SERVER_URL, oldToken = wikiAgentSecret();
+  const bodies: Record<string, unknown>[] = [];
+  const plan = { status: "preview", target: "Office/memory/L-001-dorucenku.md", layer: "L1", kind: "create", title: "Doručenku sťahovať hneď", type: "lesson",
+    truth: "Prílohy sťahovať ihneď.", history: ["2026-12-01 — vzniklo"], fields: ["type: lesson"], reason: "poučenie", approver: "JUDr. Jana Príkladná", approved: "c".repeat(64) };
+  const server = Bun.serve({ port: 0, async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/workspaces") return Response.json({ items: [{ id: "client", path: "/synthetic/K1" }] });
+    expect(url.pathname).toBe("/workspace/client/lawoss/memory/office-write");
+    const body = z.record(z.string(), z.unknown()).parse(await request.json());
+    bodies.push(body);
+    return Response.json(body.apply ? { status: "written", target: plan.target, id: "L-001", text: "ok" } : plan);
+  } });
+  process.env.LEGALWORK_SERVER_URL = server.url.origin; adoptWikiAgentSecret("fixture-token");
+  try {
+    const plugin = await lawossNativePlugin(MemoryTools);
+    const wire = z.fromJSONSchema(JSON.parse(JSON.stringify(plugin.tool.lawoss_office_memory_write.input)));
+    // The schema has no approver: the agent cannot name who approves.
+    expect(Object.keys(JSON.parse(JSON.stringify(plugin.tool.lawoss_office_memory_write.input)).properties ?? {}).sort()).toEqual(["if_revision", "matter", "reason", "record"]);
+    expect(wire.safeParse({ record: "x", reason: "y" }).success).toBe(true);
+    const cards: { permission: string; patterns: string[]; always: string[]; metadata: Record<string, unknown> }[] = [];
+    const context = { directory: "/synthetic/K1/Spisy/M001", sessionID: "ses_memory", ask: async (card: { permission: string; patterns: string[]; always: string[]; metadata: Record<string, unknown> }) => { cards.push(card); } };
+    const result = JSON.parse(await plugin.tool.lawoss_office_memory_write.execute({ record: "---\nokf: 1\n---", reason: "poučenie" }, context));
+    expect(bodies[0]).toEqual({ matter: "/synthetic/K1/Spisy/M001", record: "---\nokf: 1\n---", reason: "poučenie", sessionID: "ses_memory" });
+    expect(bodies[1]).toMatchObject({ apply: true, approved: "c".repeat(64) });
+    expect(cards).toEqual([expect.objectContaining({ permission: "lawoss_office_memory_approve", patterns: [plan.target], always: [],
+      metadata: { lawossOfficeMemory: expect.objectContaining({ layer: "L1", approver: "JUDr. Jana Príkladná", target: plan.target }) } })]);
+    expect(JSON.stringify(cards)).not.toContain("approved");
+    expect(result).toMatchObject({ written: true, approver: "JUDr. Jana Príkladná" });
+    // Declined: nothing is applied.
+    const sent = bodies.length;
+    await expect(plugin.tool.lawoss_office_memory_write.execute({ record: "x", reason: "y" }, { ...context, ask: async () => { throw new Error("rejected"); } })).rejects.toThrow("rejected");
+    expect(bodies.slice(sent).some((body) => body.apply)).toBe(false);
   } finally {
     server.stop(true);
     if (oldUrl === undefined) delete process.env.LEGALWORK_SERVER_URL; else process.env.LEGALWORK_SERVER_URL = oldUrl;

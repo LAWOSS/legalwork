@@ -127,6 +127,10 @@ test("a chat reads case memory only through its own client's route (lawoss_memor
   expect((await authenticateWikiAgentRequest(config, request("/workspace/ws_a/lawoss/memory/write", { session: "chat_a", method: "POST", body: { sessionID: "chat_a" } })))?.workspaceId).toBe("ws_a");
   await expect(authenticateWikiAgentRequest(config, request("/workspace/ws_a/lawoss/memory/write", { session: "chat_a", method: "POST", body: { sessionID: "chat_b" } }))).rejects.toMatchObject({ code: "wiki_agent_session_mismatch" });
   await expect(authenticateWikiAgentRequest(config, request("/workspace/ws_b/lawoss/memory/write", { session: "chat_a", method: "POST", body: { sessionID: "chat_a" } }))).rejects.toMatchObject({ code: "wiki_agent_workspace_denied" });
+  // Koord. #115 (B): the office record (lawoss_office_memory_write) the same way: own client, bound to this chat.
+  expect((await authenticateWikiAgentRequest(config, request("/workspace/ws_a/lawoss/memory/office-write", { session: "chat_a", method: "POST", body: { sessionID: "chat_a" } })))?.workspaceId).toBe("ws_a");
+  await expect(authenticateWikiAgentRequest(config, request("/workspace/ws_a/lawoss/memory/office-write", { session: "chat_a", method: "POST", body: { sessionID: "chat_b" } }))).rejects.toMatchObject({ code: "wiki_agent_session_mismatch" });
+  await expect(authenticateWikiAgentRequest(config, request("/workspace/ws_b/lawoss/memory/office-write", { session: "chat_a", method: "POST", body: { sessionID: "chat_a" } }))).rejects.toMatchObject({ code: "wiki_agent_workspace_denied" });
   await expect(authenticateWikiAgentRequest(config, request("/workspace/ws_a/lawoss/memory/delete", { session: "chat_a", method: "POST", body: {} }))).rejects.toMatchObject({ code: "wiki_agent_endpoint_denied" });
   await expect(authenticateWikiAgentRequest(config, request("/workspace/ws_a/lawoss/memory/read", { session: "chat_a" }))).rejects.toMatchObject({ code: "wiki_agent_endpoint_denied" });
 });

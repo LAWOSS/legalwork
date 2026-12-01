@@ -30,7 +30,7 @@ Na kartě zvolte **Povolit jednou**, **Povolit do konce konverzace** nebo **Zam�
 
 **YOLO Mode** je v nastavení na kartě **Oprávnění nástrojů** (v pokročilém režimu) a lze ho zvolit i při prvním spuštění. Ve výchozím stavu je vypnutý. Zapnutý YOLO Mode nechá agenta bez ptaní přesouvat, přejmenovávat, upravovat a mazat soubory a spouštět příkazy s plnými právy vašeho uživatelského účtu. Před zapnutím se LAWOSS zeptá (**Zapnout YOLO Mode?**). Dokud je zapnutý, je v chatu značka **YOLO**.
 
-I v YOLO Mode se souborové nástroje LAWOSS před otevřením složky jiného klienta ptají kartou s varováním. Příkazy, které agent spustí přímo, tuto ochranu nemají a mazání jimi je trvalé. Mějte zálohy. Pokud oprávnění nástrojů spravuje vaše organizace, YOLO Mode zůstává vypnutý.
+I v YOLO Mode se souborové nástroje LAWOSS před otevřením složky jiného klienta ptají kartou s varováním. Kartou se vždy ptá i zápis pravidla, poučení nebo právního pramene do paměti kanceláře, kterou čtou všichni klienti. Schválení se v záznamu podepíše jménem z vašeho profilu v LAWOSS. Příkazy, které agent spustí přímo, tuto ochranu nemají a mazání jimi je trvalé. Mějte zálohy. Pokud oprávnění nástrojů spravuje vaše organizace, YOLO Mode zůstává vypnutý.
 
 ## Co agent nedělá
 

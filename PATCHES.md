@@ -1,5 +1,17 @@
 # LAWOSS downstream patches
 
+## Pamäť kancelárie (L1/L3) len po karte advokáta (koord. #115, 2026-12-01)
+
+Koord. Omni-Legal-Products/lawOSS-like-SK-CZ#115, časť B po A1 (#653). Zápis pravidla, poučenia (L1) alebo prameňa (L3) do kancelárie praxe ide nástrojom `lawoss_office_memory_write`. Karta s vlastným povolením `lawoss_office_memory_approve` sa pýta vždy, aj v YOLO a nad `*` allow, a schválenie podpíše meno advokáta z profilu onboardingu, nie od agenta.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` | Trasa `POST /workspace/:id/lawoss/memory/office-write` (+9 riadkov, import) volá `writeOfficeMemoryForChat`; ako `lawoss/memory/write` len poverenie chatu enginu (`engineAgent`) a `ensureWritable`. |
+| `apps/server/src/wiki/agent-access.ts` | Pravidlo `lawoss/memory/(?:read\|write\|office-write)` (1 zmenený riadok, komentár). |
+| `apps/server/src/legalwork-runtime-config.ts` | `officeMemoryRules` za `newClientRules` v pravidlách chatu, plánovaného behu pre všetky projekty a YOLO (+1 import, 3 miesta). |
+
+LAWOSS súbory bez záznamu v tabuľke: `lawoss/tool-permission-defaults.ts` (`OFFICE_MEMORY_PERMISSION`, `officeMemoryRules`), `lawoss/matter-memory.ts` (`writeOfficeMemoryForChat`), `lawoss/linked-folders.ts` (`officeLawyerName`), `opencode-plugins/lawoss-memory-tools.ts` (nástroj a pevný text), `lawoss/okf-handoff/matter-memory-write.mjs` (`writeOfficeMemory`), `apps/app/src/lawoss/lite/office-memory-card.ts`, štítky nástroja a texty v `lawoss/i18n/shell.ts`.
+
 ## Linux unit-tests: kroky nad `apps/server/dist` len po builde servera (2026-12-01)
 
 Po #641 padol push `99e0aa593` (len CI súbory, `engine=false`) o krok ďalej: `Verify private desktop engine authentication after server build` nenašiel `apps/server/dist/embedded.js`. Rovnakú závislosť majú natívne ISIR testy (`bootstrap`, `provider` importujú `apps/server/dist`) a kontrola `check-packaged-server-imports.mjs`.

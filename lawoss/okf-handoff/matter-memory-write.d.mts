@@ -19,6 +19,11 @@ export type MatterMemoryWritePlan = {
   recordHash: string;
 };
 export function writeMatterMemory(directory: string, text: string, options: { reason: string; expectedRevision?: string | undefined; apply?: boolean }): { code: number; out: string; plan?: MatterMemoryWritePlan };
+/**
+ * Koord. #115 (B): one L1/L3 record from a case to the office above it. `approval` comes only from the server after the
+ * lawyer's card, with the name from the lawyer's profile; without it the gate refuses `apply`.
+ */
+export function writeOfficeMemory(directory: string, text: string, options: { reason: string; expectedRevision?: string | undefined; apply?: boolean; approval?: { by: string; at: string } | undefined }): { code: number; out: string; plan?: MatterMemoryWritePlan };
 /** Record types that may live at client level: subject, screening and the client-wide working note `client_note`. */
 export const CLIENT_RECORD_TYPES: readonly string[];
 /** The client's folder `directory` belongs to: itself (client card) or the client above a case. */

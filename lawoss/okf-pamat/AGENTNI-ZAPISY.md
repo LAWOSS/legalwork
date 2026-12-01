@@ -35,18 +35,23 @@ Odteraz:
 
 ## Čo má agent robiť
 
-Návrh záznamu L1 alebo L3 priprav bez `--apply`, ukáž advokátovi diff a nezapisuj
-ho iným spôsobom (editorom, `node -e`, kópiou CLI). V LAWOSS nástroj
-`lawoss_memory_write` zapisuje len L2 a L1/L3 odmietne.
+V LAWOSS pošle záznam L1 alebo L3 nástrojom `lawoss_office_memory_write` (koord. #115, časť B).
+Server pripraví náhľad, advokát ho uvidí na karte s vlastným povolením
+`lawoss_office_memory_approve`, ktorá sa pýta vždy, aj v YOLO a nad `*` allow, a bez
+voľby „povoliť pre chat“. Až po schválení server zapíše záznam do `Office/` praxe
+z profilu a do histórie pridá „schválil <meno advokáta z profilu LAWOSS>“. Meno agent
+nezadáva a nástroj ho ani neprijme. Zápis do iného `Office/` než kancelárie praxe,
+iná vrstva a mazanie sa odmietnu.
+
+Mimo LAWOSS návrh priprav bez `--apply`, ukáž advokátovi diff a nezapisuj ho iným
+spôsobom (editorom, `node -e`, kópiou CLI).
 
 ## Čo ostáva otvorené
 
-- **Karta pre L1/L3 v appke.** Advokát zatiaľ nemá v appke spôsob, ako zápis do L1
-  alebo L3 schváliť. Pripravuje sa karta, ktorá sa pýta aj v YOLO a meno
-  schvaľujúceho doplní server.
 - **Priame úpravy súborov.** Kto má prístup k disku (aj agent v YOLO), môže súbory
   v `Office/memory/` upraviť editorom vrátane riadku „schválil“. Oprava zastavuje
   falošné schválenie cez oficiálne rozhranie, nie manipuláciu so súbormi.
+- **Mazanie záznamu kancelárie** v appke nie je; CLI ho neposkytuje.
 
 ## Čo schválenie nikdy nevypína
 

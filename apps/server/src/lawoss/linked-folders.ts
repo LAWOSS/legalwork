@@ -60,6 +60,20 @@ export async function officeRoot(config: ServerConfig): Promise<string | null> {
   }
 }
 
+/**
+ * Meno advokáta z profilu onboardingu (koord. #115, B): podpis schválenia zápisu do pamäte kancelárie. Agent ho
+ * nezadáva; bez profilu alebo mena `null`.
+ */
+export async function officeLawyerName(config: ServerConfig): Promise<string | null> {
+  try {
+    const raw: unknown = JSON.parse(await readFile(officeProfilePath(config), "utf8"));
+    const name = raw && typeof raw === "object" && "lawyerName" in raw && typeof raw.lawyerName === "string" ? raw.lawyerName.trim() : "";
+    return name && !/[\u0000-\u001f\u007f]/.test(name) ? name.slice(0, 200) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Lokálni klienti: bez vzdialených a bez wiki (wiki má vlastné pravidlá prístupu, nie je klient). */
 const localWorkspaces = (config: ServerConfig): WorkspaceInfo[] => config.workspaces.filter((workspace) => workspace.preset !== "wiki" && Boolean(workspace.path));
 
