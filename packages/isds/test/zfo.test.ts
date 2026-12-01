@@ -185,6 +185,11 @@ describe("parseZfo", () => {
     expect(parsed.files.map((f) => f.bytes.byteLength)).toEqual([1_500_000]);
   });
 
+  test("reads the largest ZFO a capped response can carry, chunked by 1000 bytes like ISDS writes it", () => {
+    const parsed = parseZfo(largeZfo(messageXml(file("velky.pdf", "x".repeat(26_000_000))), 1000));
+    expect(parsed.files.map((f) => f.bytes.byteLength)).toEqual([26_000_000]);
+  }, 60_000);
+
   test("reads a ZFO handed over as a view into a larger buffer", () => {
     const zfo = largeZfo(messageXml(file("view.pdf", "in-view")));
     const view = Buffer.concat([Buffer.from([1, 2, 3]), zfo, Buffer.from([4])]).subarray(3, 3 + zfo.byteLength);

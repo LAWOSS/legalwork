@@ -72,7 +72,7 @@ export function attachmentFormat(name: string): AttachmentFormat | null {
 }
 
 const RESERVED_NAMES = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
-const FORBIDDEN_CHARS = /[\u0000-\u001f\u007f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069<>:"|?*]/g;
+const FORBIDDEN_CHARS = /[\u0000-\u001f\u007f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\u0080-\u009f\u200b-\u200d\ufeff<>:"|?*]/g;
 
 function splitExtension(name: string): { stem: string; extension: string } {
   const dot = name.lastIndexOf(".");
