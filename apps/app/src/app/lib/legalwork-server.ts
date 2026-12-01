@@ -1905,6 +1905,9 @@ export function createLegalworkServerClient(options: { baseUrl: string; token?: 
     setLawossOcr: (enabled: boolean) => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr", { token, hostToken, method: "PUT", body: { enabled }, timeoutMs: timeouts.config }),
     // LAWOSS: „YOLO Mode", validated by lawoss/domains/yolo/yolo-mode.tsx.
     lawossYolo: () => requestJson<unknown>(baseUrl, "/lawoss/yolo", { token, hostToken, timeoutMs: timeouts.config }),
+    // LAWOSS: datové schránky (ISDS), validated by lawoss/domains/integrations/datove-schranky.ts. 45 s covers the ISDS verification.
+    lawossDataBoxRequest: (method: "GET" | "POST" | "PATCH" | "DELETE", suffix = "", body?: unknown) =>
+      requestJson<unknown>(baseUrl, `/lawoss/datove-schranky${suffix}`, { token, hostToken, method, ...(body === undefined ? {} : { body }), timeoutMs: 45_000 }),
     setLawossYolo: (enabled: boolean) => requestJson<unknown>(baseUrl, "/lawoss/yolo", { token, hostToken, method: "PUT", body: { enabled }, timeoutMs: timeouts.config }),
     downloadLawossOcrModel: () => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr/model", { token, hostToken, method: "POST", timeoutMs: timeouts.config }),
     removeLawossOcrModel: () => requestJson<LawossOcrView>(baseUrl, "/lawoss/ocr/model", { token, hostToken, method: "DELETE", timeoutMs: timeouts.config }),
