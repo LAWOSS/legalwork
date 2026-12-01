@@ -3,7 +3,7 @@
 // (`scripts/build-opencode-plugins.ts`) zmaže `dist/opencode-plugins` a zostaví len svoj zoznam.
 // Test beží nad výsledkom `pnpm --filter legalwork-server build` (ako CI po builde servera).
 import { afterEach, expect, test } from "bun:test";
-import { mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -96,4 +96,10 @@ test("konfigurácia enginu zaregistruje každý plugin LAWOSS a prihlásenie Ant
   const withBoxBundles = await Promise.all(withBoxTargets.map(async target => readFile(join(target, "index.js"), "utf8")));
   expect(withBoxBundles.includes(dataBoxTools)).toBe(true);
   expect(JSON.stringify(withBox)).not.toContain(PASSWORD);
+  // Všetko, čo server pripraví pre engine na disku (nastavenia, pribalené pluginy), je bez hesla schránky.
+  await writeLegalworkRuntimeConfigFile(config, "ws_1");
+  const written = await readdir(root, { recursive: true, withFileTypes: true });
+  const files = written.filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
+  expect(files.length).toBeGreaterThan(3);
+  for (const file of files) expect([file, (await readFile(file)).includes(PASSWORD)]).toEqual([file, false]);
 });
