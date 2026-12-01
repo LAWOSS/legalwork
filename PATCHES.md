@@ -1,5 +1,14 @@
 # LAWOSS downstream patches
 
+## Sandbox Linux apt: vonkajší retry pri 503 (2026-12-01)
+
+`Acquire::Retries=3` nestačí proti prechodnému 503 pri `libslirp-dev` (Package Smoke / sandbox-runtime na #647 a #615, exit 100). Vonkajší bash cyklus zopakuje `apt-get update` + `install` až 3× s krátkym backoffom. Zoznam balíkov a digest QEMU zdroja ostávajú nezmenené; macOS `source_archive` fallbacky sa netýkajú.
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/sandbox-runtime.yml` | Krok Build QEMU (Linux): `APT_OPTS` + `for attempt in 1 2 3` okolo `update`/`install`; po 3. zlyhaní `exit 1`; `sleep $((attempt * 5))`. |
+| `scripts/ci/sandbox-matrix.test.mjs` | Kontrakt: outer retry, rovnaké balíky, `Acquire::Retries=3`, sha256 QEMU mimo cyklu. |
+
 ## Release App: Bun no-cache na Windows ARM64 (2026-12-01)
 
 Súbor `.github/workflows/release-macos-aarch64.yml` je multiplatformový **Release App** (nie len macOS): matica `publish-electron` zahŕňa aj `windows-11-arm`. Rovnaká chyba ako alfa `46650639036` — setup-bun obnoví cache na `D:` a hľadá `bun.exe` pod `C:\Users\runneradmin\.bun`.
