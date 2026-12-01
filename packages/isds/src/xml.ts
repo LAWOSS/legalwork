@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { XMLParser } from "fast-xml-parser";
 import { fail } from "./errors.js";
 
@@ -19,10 +20,29 @@ export function isNode(value: unknown): value is XmlNode {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// fast-xml-parser needs tens of bytes per character of a long text node (over 1 GB for one 20 MB message),
+// so long base64 runs (dmSignature, dmEncodedContent) are cut out before parsing and put back afterwards.
+const LONG_BASE64_TEXT = /(?<=>)[A-Za-z0-9+/=\s]{65536,}(?=<)/g;
+
+function restoreLongText(value: unknown, blobs: ReadonlyMap<string, string>): unknown {
+  if (typeof value === "string") return blobs.get(value) ?? value;
+  if (Array.isArray(value)) return value.map((item) => restoreLongText(item, blobs));
+  if (!isNode(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, restoreLongText(item, blobs)]));
+}
+
 export function parseXml(text: string): XmlNode {
+  const nonce = randomUUID();
+  const blobs = new Map<string, string>();
+  const small = text.replace(LONG_BASE64_TEXT, (run) => {
+    const placeholder = `isds-blob-${nonce}-${blobs.size}`;
+    blobs.set(placeholder, run.trim());
+    return placeholder;
+  });
   try {
-    const parsed: unknown = parser.parse(text);
-    if (isNode(parsed)) return parsed;
+    const parsed: unknown = parser.parse(small);
+    const restored = blobs.size === 0 ? parsed : restoreLongText(parsed, blobs);
+    if (isNode(restored)) return restored;
   } catch {
     // reported below with a uniform message
   }

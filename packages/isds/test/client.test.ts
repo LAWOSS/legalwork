@@ -212,6 +212,16 @@ describe("downloads", () => {
     expect(requests[0]?.body).toContain("GetSignedDeliveryInfo");
   });
 
+  test("a 20 MB message downloads intact without the XML parser growing memory by gigabytes", async () => {
+    const zfo = Buffer.alloc(20 * 1024 * 1024, 0x5a);
+    const { client } = clientFor(() => ok(soapOk("SignedMessageDownload", `<p:dmSignature>\n${zfo.toString("base64")}\n</p:dmSignature>`)));
+    const before = process.memoryUsage().rss;
+    const bytes = await client.downloadSignedMessage(messageId("42"), "received");
+    const grown = process.memoryUsage().rss - before;
+    expect(Buffer.compare(Buffer.from(bytes), zfo)).toBe(0);
+    expect(grown).toBeLessThan(400 * 1024 * 1024);
+  });
+
   test("a response without a signature is malformed", async () => {
     const { client } = clientFor(() => ok(soapOk("SignedMessageDownload", "")));
     expect((await failureOf(() => client.downloadSignedMessage(messageId("42"), "received"))).kind).toBe("malformed_response");
