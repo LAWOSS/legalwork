@@ -62,7 +62,7 @@ import {
 } from "../extension-state";
 import { HubScopeToggle, useHubScope } from "./hub-scope-context";
 import { McpConfigExportDialog } from "../../../../lawoss/domains/integrations/mcp-config-export";
-import { connectorTitle, marketplaceConnector } from "../../../../lawoss/domains/marketplace/mcp-servers";
+import { marketplaceConnector } from "../../../../lawoss/domains/marketplace/mcp-servers";
 import { settleMcpRemoval } from "../../../../lawoss/domains/integrations/mcp-removal";
 import { orgPolicyAllows, orgPolicyOffText, useOrgPolicyForbids } from "../../connections/org-policy";
 import { OrgPolicyNote } from "../../connections/org-policy-ui";
@@ -328,7 +328,7 @@ export function McpView(props: McpViewProps) {
     });
 
   // 🟡 LAWOSS: konektor doplnku z LAWOSS Marketplace má názov doplnku, nie meno servera (`slovlex`).
-  const displayName = (name: string) => resolveQuickConnectMatch(name)?.name ?? connectorTitle(name) ?? pluginImportConnectorName(name);
+  const displayName = (name: string) => resolveQuickConnectMatch(name)?.name ?? marketplaceConnector(name)?.title ?? pluginImportConnectorName(name);
 
   const quickConnectStatus = (entry: McpDirectoryInfo) =>
     props.mcpStatuses[getMcpIdentityKey(entry)];

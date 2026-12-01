@@ -1,6 +1,7 @@
 // LAWOSS (test inštalácie 3. 11. 2026): konektory doplnkov z LAWOSS Marketplace podľa mena MCP servera.
 import { describe, expect, test } from "bun:test";
 import { MARKETPLACE_SNAPSHOT } from "../src/lawoss/domains/marketplace/catalog";
+import { mcpAuthEntryFromServer } from "../src/app/mcp-connect-state";
 import { pluginComponentLabel } from "../src/react-app/domains/settings/pages/plugin-package-contents";
 import { connectorTitle, externalConnectorTitle, MARKETPLACE_MCP_SERVERS, marketplaceConnector, marketplaceToolConnector } from "../src/lawoss/domains/marketplace/mcp-servers";
 
@@ -39,5 +40,6 @@ describe("MCP servery doplnkov z LAWOSS Marketplace", () => {
     const file = (name: string) => ({ configObjectId: "c", versionId: null, objectType: "mcp", title: name, path: `opencode.jsonc#mcp.${name}`, updatedAt: null });
     expect(pluginComponentLabel(file("zdroje-slv-1a2b3c4d-plugin-global-slv-0f1e2d"))).toBe("Salvia (SLV)");
     expect(pluginComponentLabel(file("zdroje-slv-1a2b3c4d-plugin-global-moj-server-0f1e2d"))).toBe("Moj Server");
+    expect(mcpAuthEntryFromServer({ name: "zdroje-slv-1a2b3c4d-plugin-global-slv-0f1e2d", config: { type: "remote", url: "https://mcp.slv.cz" } }).name).toBe("Salvia (SLV)");
   });
 });
