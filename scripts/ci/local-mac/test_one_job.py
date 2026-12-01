@@ -35,27 +35,15 @@ class AdmissionTest(unittest.TestCase):
     def test_admits_exact_job(self):
         self.assertEqual(worker.admit(self.job, self.run, SHA), self.job["labels"][0])
 
-    def test_branch_dispatch_requires_current_pr_head_containing_base(self):
+    def test_dispatch_and_pull_request_never_reach_the_isolated_mac(self):
+        # Workflows route macOS only from the locked PR branch push; a dispatch has no reviewed-head binding.
         run = {**self.run, "head_sha": SHA, "head_branch": "fix/x"}
-        job = {**self.job, "labels": [f"lawoss-{SHA}-10-2-tests"]}
-        pr = {"head": {"sha": SHA, "repo": {"full_name": worker.REPO}}}
-        ok = [[pr], {"behind_by": 0}]
-        with patch.object(worker, "api", side_effect=ok) as api:
-            self.assertEqual(worker.admit(job, run, SHA), job["labels"][0])
-            self.assertEqual(api.call_args_list[0].args[0], f"repos/{worker.REPO}/pulls?state=open&base=dev&head={worker.ORG}:fix/x")
-        for replies in [[[]], [[pr, pr]], [[{"head": {"sha": "c" * 40, "repo": {"full_name": worker.REPO}}}]],
-                        [[{"head": {"sha": SHA, "repo": {"full_name": "fork/lawoss"}}}]], [[pr], {"behind_by": 1}]]:
-            with self.subTest(replies=replies), patch.object(worker, "api", side_effect=replies), self.assertRaises(RuntimeError):
-                worker.admit(job, run, SHA)
-        for change in [{"event": "pull_request"}, {"head_sha": "b" * 40}, {"head_branch": "dev"}, {"head_branch": "a b"},
-                       {"path": ".github/workflows/ci-desktop-packaging.yml"}]:
-            with self.subTest(change=change), patch.object(worker, "api", side_effect=ok), self.assertRaises(RuntimeError):
-                worker.admit(job, {**run, **change}, SHA)
-        package = {**job, "labels": [f"lawoss-{SHA}-10-2-package"]}
-        with patch.object(worker, "api", side_effect=ok), self.assertRaises(RuntimeError):
-            worker.admit(package, run, SHA)
-        with patch.object(worker, "api", side_effect=ok):
-            worker.admit(package, {**run, "path": ".github/workflows/ci-desktop-packaging.yml"}, SHA)
+        for lane, path in [("tests", "ci-tests"), ("runtime", "ci-desktop-packaging"), ("package", "ci-desktop-packaging")]:
+            job = {**self.job, "labels": [f"lawoss-{SHA}-10-2-{lane}"]}
+            for event in ["workflow_dispatch", "pull_request"]:
+                with self.subTest(lane=lane, event=event), patch.object(worker, "api", side_effect=AssertionError), \
+                        self.assertRaises(RuntimeError):
+                    worker.admit(job, {**run, "event": event, "path": f".github/workflows/{path}.yml"}, SHA)
 
     def test_rejects_mismatch(self):
         for change in [{"status": "completed"}, {"run_id": 9}, {"labels": ["macos-15"]},

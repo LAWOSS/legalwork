@@ -68,12 +68,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.targets.outputs.runtime) }}
-    # The host admits only the approved job on the locked acceptance branch or a diagnostic dispatch.
+    # macOS beží len na izolovanom Macu: na pushi zamknutej vetvy ci/local-macos/pr-N/SHA, ktorú vytvorí operátor
+    # (docs/testing/macos-local-runner.md). Hostiteľ pred registráciou runnera overí vetvu, PR a job.
     runs-on: >-
-      ${{ matrix.os == 'macos-15' && (github.event_name == 'workflow_dispatch' ||
-          (github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)))) &&
-          github.repository == 'Omni-Legal-Products/lawoss' &&
-          vars.LAWOSS_LOCAL_MAC_SHA == github.sha &&
+      ${{ matrix.os == 'macos-15' && github.event_name == 'push' && github.event.created && github.repository == 'Omni-Legal-Products/lawoss' && startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)) &&
           fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-runtime"}}',
           github.sha, github.run_id, github.run_attempt)) || matrix.os }}
     timeout-minutes: 90

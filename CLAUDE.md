@@ -74,7 +74,7 @@ Rules:
 
 ## macOS ARM64 runner availability
 
-If a macOS job is cancelled before assignment, inspect its runner name and steps and use [the isolated macOS runner procedure](docs/testing/macos-local-runner.md). Run a reviewed SHA in a fresh guest, retain the GitHub job receipt, and require the original product checks before merging or publishing.
+Required macOS PR checks run only on the isolated local Mac, never on GitHub-hosted runners. A PR runs Linux and Windows; `legalwork-tests (macos-15)` and the macOS package jobs come from the locked `ci/local-macos/pr-<number>/<SHA>` push that an operator creates with `scripts/ci/local-mac/serve-pr.py` from a reviewed `dev` checkout, following [the isolated macOS runner procedure](docs/testing/macos-local-runner.md). Only MČ or an operator with MČ's consent runs it, for one reviewed SHA of a same-repository PR, in a disposable macOS 15 guest and never in the host profile. Fork PR code never runs on the Mac. While no operator has served the head, the required macOS check stays expected; do not merge around it. If a macOS job is cancelled before assignment, inspect its runner name and steps, retain the GitHub job receipt, and require the original product checks before merging or publishing.
 
 ## Pull request expectations
 

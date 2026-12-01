@@ -1,6 +1,8 @@
 # Lokálne overenie macOS ARM64
 
-Pri zrušenom jobe otvor jeho detail a skontroluj pridelený runner, vykonané kroky a ich logy. Prázdny runner a žiadne kroky znamenajú, že GitHub produkt na tejto platforme netestoval. Ak sa niektorý krok spustil, najprv vyhodnoť jeho log.
+Povinné macOS kontroly PR (`legalwork-tests (macos-15)` a macOS časti Desktop Package Smoke) bežia len na izolovanom lokálnom Macu v jednorazovej macOS 15 VM. Na PR ich hostované runnery GitHubu nespúšťajú. Rozhodol o tom MČ 1. 12. 2026 po opakovaných výpadkoch hostovaného macOS runnera (PR 634 a 635).
+
+Pri zrušenom macOS jobe otvor jeho detail a skontroluj pridelený runner, vykonané kroky a ich logy. Prázdny runner a žiadne kroky znamenajú, že produkt sa na tejto platforme netestoval. Ak sa niektorý krok spustil, najprv vyhodnoť jeho log.
 
 ## Príprava Macu
 
@@ -33,17 +35,67 @@ Skript pre jeden čakajúci job vytvorí čistý klon macOS 15, skontroluje arch
 
 ## Povinné kontroly PR
 
-Pri [skúške na PR 634](https://github.com/Omni-Legal-Products/lawoss/pull/634#issuecomment-7287716342) GitHub nepridelil job z udalosti `pull_request` pripravenému runneru. [GitHub pri vyhodnotení povinných kontrol](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated) prijíma udalosť `push`. Ručný `workflow_dispatch` na vetve PR slúži na diagnostiku. Ani úspešný ručný výsledok nesplní povinnú kontrolu.
+### Ako sa kontroly delia
 
-1. V existujúcom PR z repozitára LAWOSS do jeho vetvy `dev` priprav nový commit v lokálnej vetve. Over celý strom, definície workflow, aktuálnosť voči `dev` a presný commit cez `git rev-parse HEAD`. Skoordinuj `LAWOSS_LOCAL_MAC_SHA` s ostatnými operátormi. Nastav ju na schválenú SHA **pred pushom na skutočnú vetvu PR** a ponechaj ju nastavenú až do ukončenia overenia. Pushni túto hlavu a over zhodu cez `gh api "repos/Omni-Legal-Products/lawoss/pulls/$PR" --jq .head.sha`. Pri bežnom PR bez tejto voľby vykonajú pôvodné workflow pôvodné testy. Pri bežnom pushi do `dev` sa balenie pri zmenách len v `docs/**` alebo `progress.txt` vynechá.
-2. **Pred vytvorením technickej vetvy** na tejto hlave over rozhodnutie „Kontroly prevezme zamknutá vetva PR“ v oboch workflow. Na PR musí stav zlúčenia čakať na `legalwork-tests (ubuntu-latest)`, `legalwork-tests (macos-15)`, `Package and launch (ubuntu-latest)` a `Package and launch (windows-2022)`. Porovnaj zoznam povinných mien v `gh api repos/Omni-Legal-Products/lawoss/rules/branches/dev` s už vykázanými výsledkami `gh pr checks "$PR" --required --repo Omni-Legal-Products/lawoss --json name,event,state,link`. Pri týchto štyroch menách nesmie byť na novej hlave ani záznam `SKIPPED`. Pri preskočenej nerozbalenej matici GitHub už v LAWOSS uviedol mená [legalwork-tests](https://github.com/Omni-Legal-Products/lawoss/actions/runs/46091024423/job/140811754155) a [Package and launch s nerozbalenou šablónou](https://github.com/Omni-Legal-Products/lawoss/actions/runs/46509630528/job/142180881577). Kontrola `i18n-audit` patrí pôvodnému PR. Ak oba behy nezvolili rovnaký zdroj, pred vytvorením technickej vetvy prever ich hlavu a výsledky. Až po tejto kontrole vytvor z vlastného prihláseného účtu vetvu `ci/local-macos/pr-<číslo>/<40-znaková-SHA>` na tom istom commite.
-3. Na GitHube zapni ochranu tejto konkrétnej vetvy s `lock_branch` a `enforce_admins`. Nechaj vypnuté mazanie a force push. Z dôveryhodnej kópie spusti `python3 scripts/ci/local-mac/one-job.py --check-branch "$BRANCH" "$REVIEWED_SHA"`. Overí aktuálny PR, základ, ochranu a výslednú SHA zamknutej vetvy. Až po úspechu pridaj do skupiny položky pre potrebné súbory na **úplnej referencii tejto jednej vetvy** `Omni-Legal-Products/lawoss/.github/workflows/<súbor>@refs/heads/$BRANCH`. Pre `tests` ide o `ci-tests.yml`, pre `runtime` o `sandbox-runtime.yml` a pre `package`, `ram` a `isir` o `ci-desktop-packaging.yml`. Zachovaj predchádzajúce schválené položky a over výber jediného repozitára podľa postupu vyššie. [GitHub dokumentuje väzbu na workflow, v ktorom je job definovaný.](https://docs.github.com/en/enterprise-cloud@latest/actions/how-tos/manage-runners/self-hosted-runners/manage-access#changing-which-workflows-can-access-a-runner-group)
-4. V behoch z udalosti `push` over `head_branch`, `head_sha`, presný názov jobu, jeho ID, pokus a štítok. Ten istý účet, ktorý vytvoril vetvu, spustí `python3 scripts/ci/local-mac/one-job.py "$JOB_ID" "$REVIEWED_SHA"` osobitne pre každý job. Skript opakuje kontrolu tesne pred registráciou nového runnera. Po macOS runtime obslúž osobitne balenie, `RAM budget 2 GB (macos-15)` a `Native ISIR (macos-15, nepovinné)`. Balenie na Linuxe a Windows čaká tiež na dokončenie celej matice runtime. Povinný macOS job je `legalwork-tests (macos-15)`. RAM musí prejsť. Native ISIR si zachováva režim `continue-on-error`. Ich izolované runnery sa používajú iba pri vytvorení schválenej technickej vetvy. Prípadná kompilácia enginu pri prázdnej cache používa hostovaný runner.
-5. Na PR spusti `gh pr checks "$PR" --required --repo Omni-Legal-Products/lawoss`. Over aktuálnu hlavu, všetky povinné mená, ich výsledky aj odkazy na skutočné joby. Pri lokálnych joboch porovnaj identitu runnera, platformu a vykonané kroky. Samotné zelené joby na technickej vetve nedokazujú, že ich GitHub priradil k otvorenému PR. Ak požadovaný výsledok pri PR chýba, overenie zostáva otvorené. Pri zmene hlavy PR alebo základu over aktuálny stav znova.
-6. Zo skupiny odstráň iba položky tejto jednorazovej vetvy. Načítaj späť obidve nastavenia skupiny a skontroluj odstránenie referencie. Potom odstráň premennú, ak stále obsahuje tvoju SHA a už ju nepoužíva ďalší operátor. Až po odstránení referencie zo skupiny odomkni a zmaž túto konkrétnu vetvu. Udalosť zmazania nespúšťa zostavenie ani balenie.
+| Udalosť | Hostované runnery | Izolovaný Mac |
+|---|---|---|
+| `pull_request` z vetvy LAWOSS do `dev` | `legalwork-tests (ubuntu-latest)`, `Package and launch` pre Linux a Windows, ostatné kontroly PR | nič |
+| `push`, ktorý vytvorí `ci/local-macos/pr-<číslo>/<SHA>` | Linuxové unit testy a príprava enginu, od ktorých macOS joby závisia | `legalwork-tests (macos-15)`, `sandbox-runtime / runtime (macos-15, …)`, `Package and launch (macos-15)`, `RAM budget 2 GB (macos-15)`, voliteľne `Native ISIR (macos-15, nepovinné)` |
+| `pull_request` z forku | to isté ako pri PR z LAWOSS | nič, nikdy |
 
-Pre samostatnú diagnostiku zostáva dostupný `gh workflow run ci-tests.yml --ref "$PR_BRANCH"` bez vstupov alebo rovnaké ručné spustenie `ci-desktop-packaging.yml`. Vyžaduje overený workflow, presnú schválenú SHA, otvorený PR z danej vetvy a pôvodné obmedzenia skupiny. Pri práci s výsledkom uveď udalosť, URL jobu, pokus, runner a výsledok kontrol.
+Na PR sa macOS z matice vynecháva, nie preskakuje. Preskočený maticový job by povinnú kontrolu splnil bez testu. Zamknutá vetva naopak vytvorí iba macOS mená, takže žiadne povinné meno nevznikne na tej istej SHA dvakrát. Smerovanie na izolovaný Mac určuje len táto vetva (`push`, `created`, repozitár LAWOSS a SHA na konci mena vetvy). Repozitárová premenná sa nepoužíva.
 
-Pri správe vykonávaj hostiteľský skript zo skontrolovanej kópie infraštruktúry. Kód kandidáta sa spúšťa v hosťovi. Klientske priečinky, hostiteľské prihlasovacie údaje a podpisové identity do VM nepatria.
+Job „macOS kontroly spustí operátor na izolovanom Macu“ v PR behu nič nespúšťa. V súhrne uvádza presný príkaz pre aktuálnu hlavu. Kým operátor kontroly nespustí, GitHub ukazuje `legalwork-tests (macos-15)` ako očakávanú kontrolu. Na GitHube nečaká žiadny job, takže nič nevyprší ani sa samo nezruší.
+
+### Bežný postup
+
+1. Skontroluj hlavu PR vrátane zmien workflow. PR musí byť z repozitára LAWOSS do `dev` a jeho vetva musí obsahovať aktuálny `dev` (inak najprv zlúč `dev` a skontroluj novú hlavu).
+2. V schválenej kópii `dev` (nie vo vetve kandidáta) spusti:
+
+   ```sh
+   python3 scripts/ci/local-mac/serve-pr.py "$PR" "$REVIEWED_SHA"
+   ```
+
+   Skript odmietne PR z forku, inú hlavu, vetvu bez aktuálneho `dev` a už existujúcu technickú vetvu. Ak hlava mení `.github/` alebo `scripts/ci/local-mac/`, pokračuje až s `--workflows-reviewed`, lebo práve tieto súbory určujú, čo pobeží vo VM.
+3. Skript potom sám, z účtu operátora:
+   - vytvorí vetvu `ci/local-macos/pr-<číslo>/<SHA>`, zamkne ju (`lock_branch`, `enforce_admins`, bez mazania a force push) a overí ju rovnakou kontrolou ako `one-job.py --check-branch`,
+   - pridá do skupiny `lawoss-macos-isolated` tri položky `ci-tests.yml`, `ci-desktop-packaging.yml` a `sandbox-runtime.yml` na `@refs/heads/<vetva>`, zachová ostatné položky a načíta späť obe nastavenia skupiny (ak GitHub vyprázdni výber repozitárov, vráti tam len LAWOSS),
+   - obslúži macOS joby postupne v poradí runtime, tests, package, RAM, každý v novom klone VM cez `one-job.py`,
+   - beh, v ktorom ostali len macOS joby, ktoré nikto neobslúži (napríklad ISIR bez `--isir` alebo job, ktorý VM neprevzala), zruší, aby PR nevisel,
+   - na konci aj pri chybe alebo prerušení odstráni len svoje položky zo skupiny, načíta ju späť, odomkne a zmaže vetvu a do PR zapíše komentár s joby, runnermi a výsledkami (`--no-comment` ho vypne).
+4. Over na PR `gh pr checks "$PR" --required --repo Omni-Legal-Products/lawoss`: aktuálnu hlavu, všetky povinné mená, ich výsledky a odkazy na joby. Výsledky ostávajú na SHA aj po zmazaní vetvy. Pri novej hlave PR spusti príkaz znova pre novú SHA.
+
+Voliteľný `Native ISIR (macos-15, nepovinné)` obslúži skript len s `--isir`. Má `continue-on-error`.
+
+### Keď Mac nie je dostupný
+
+Povinná kontrola ostane očakávaná a PR sa nedá zlúčiť. Nevzniká zrušený ani visiaci job. Automatický návrat na hostovaný macOS runner neexistuje. Výnimku pre konkrétny PR (napríklad zlúčenie bez macOS kontroly) môže rozhodnúť len MČ a zapíše sa do PR.
+
+Ak sa Mac vypne počas behu, skript nestihne upratať. Po návrate spusti:
+
+```sh
+python3 scripts/ci/local-mac/serve-pr.py --cleanup "$PR" "$REVIEWED_SHA"
+```
+
+Zruší nedokončené behy vetvy, odstráni jej položky zo skupiny, odomkne a zmaže vetvu a vypíše zostávajúce VM `lawoss-ci-*`. Skontroluj aj zoznam runnerov skupiny a odstráň iba registráciu s menom VM ukončeného jobu. Potom spusti bežný postup znova.
+
+### PR z forku
+
+Kód z forku sa na lokálnom Macu nespúšťa. PR job to oznámi menom „macOS kontroly sa pre tento PR lokálne nespúšťajú“ a povinná macOS kontrola ostane chýbať. Ak sa má zmena zlúčiť, správca po kontrole prenesie commity do vetvy v LAWOSS a otvorí z nej nový PR.
+
+### Čo ostáva na hostovaných runneroch
+
+- Push do `dev` a ručné behy (`workflow_dispatch`) zatiaľ spúšťajú macOS joby na hostovanom `macos-15`. Pri výpadku tam zlyhá len tip, nie PR. Či ich presunúť na Mac, rozhoduje MČ (ADR 0023).
+- `ci-opencode-derivative.yml` pri prázdnej cache enginu kompiluje na hostovanom `macos-15`. Bežne použije pripravený engine na Ubuntu.
+- Vydania (`release-macos-aarch64.yml`, `alpha-macos-aarch64.yml`) a podpisové skúšky ostávajú na hostovaných runneroch.
+
+### Bezpečnosť
+
+- Hostiteľský skript spúšťaj len zo skontrolovanej kópie `dev`. Kód kandidáta beží iba v hosťovi.
+- Spúšťa ho MČ alebo operátor s jeho súhlasom, vždy pre konkrétnu skontrolovanú SHA. Nepúšťaj ho automaticky ani v slučke.
+- Vetvu `ci/local-macos/...` môže vytvoriť ktokoľvek s právom zápisu. Bez operátora však jej macOS joby nedostanú runner, lebo skupina nemá jej položky a `one-job.py` vyžaduje zamknutú vetvu, otvorený PR s rovnakou hlavou a účet, ktorý vetvu vytvoril.
+- Klientske priečinky, hostiteľské prihlasovacie údaje a podpisové identity do VM nepatria. Nikdy nespúšťaj runner v hostiteľskom profile.
+
+Pri práci s výsledkom uveď udalosť, URL jobu, pokus, runner a výsledok kontrol.
 
 Pri spustení cez `tart exec` hosť používa neinteraktívny shell. Príprava aj štart runnera preto nastavujú systémovú cestu vrátane `/sbin` a `/usr/sbin`. Ak v logu chýba `mount` alebo `route`, skontroluj verziu hostiteľského skriptu. Registrácia runnera nasleduje až po kontrole zdieľaných diskov, podpisových identít a sieťovej izolácie.

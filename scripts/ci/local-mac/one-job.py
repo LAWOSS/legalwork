@@ -129,28 +129,15 @@ def admit(job, run, sha):
     lane = labels[0][len(prefix):]
     if lane == "probe":
         require(run["event"] == "workflow_dispatch", "Probe requires an operator dispatch")
-    elif run["event"] == "push":
+    else:
+        # Workflows route macOS only from the push that creates the locked PR branch. A pull_request job
+        # cannot reach this workflow-restricted group (its workflow ref is refs/pull/N/merge).
+        require(run["event"] == "push", "Only the locked PR branch push or an operator probe is eligible")
         require(lane in LANES and run["path"] == LANES[lane] and job.get("name") == PUSH_JOB_NAMES[lane]
                 and job["labels"] == labels and job.get("run_attempt") == run["run_attempt"] and run["head_sha"] == sha,
                 "Unexpected push job, workflow, labels, attempt or SHA")
         require(run["actor"]["id"] == api("user")["id"], "Only the operator who created this branch may serve its job")
         check_locked_push(run.get("head_branch") or "", sha)
-    else:
-        # A pull_request job was not assigned to this workflow-restricted group (its workflow ref is
-        # refs/pull/N/merge), so the operator dispatches the same workflow on the PR branch instead.
-        branch = run.get("head_branch") or ""
-        # A dispatch carries inputs: bind each lane to the workflow whose plain run is unsigned.
-        require(run["event"] == "workflow_dispatch" and lane in ("tests", "runtime", "package")
-                and run["path"] == LANES[lane]
-                and run["head_sha"] == sha and re.fullmatch(r"[A-Za-z0-9._/-]+", branch) and branch != BASE,
-                "Only an operator dispatch on the PR branch at the approved head is eligible")
-        prs = api(f"repos/{REPO}/pulls?state=open&base={BASE}&head={ORG}:{branch}")
-        require(len(prs) == 1, "Cannot identify a single open PR for this branch")
-        pr = prs[0]
-        require(pr["head"]["repo"]["full_name"] == REPO and pr["head"]["sha"] == sha, "PR head changed")
-        # The head equals the tested merge only while the branch contains the whole base branch.
-        require(api(f"repos/{REPO}/compare/{BASE}...{sha}")["behind_by"] == 0,
-                "PR branch does not contain the current base branch")
     return labels[0]
 
 
@@ -243,6 +230,7 @@ def work(job_id, sha):
             result = api(job_path)
         require(result["runner_id"] == runner and result["conclusion"] == "success",
                 f"Check job outcome on GitHub: {result['html_url']}")
+        return vm, result["html_url"]
     finally:
         try:
             if cloned:

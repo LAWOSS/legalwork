@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Serve the macOS checks of one reviewed LAWOSS PR head on the isolated local Mac.
+
+One operator command replaces the manual steps of docs/testing/macos-local-runner.md:
+create and lock ci/local-macos/pr-N/SHA, allow its job definitions in the runner group,
+serve each macOS job in its own disposable VM (one-job.py), then remove the group entries
+and the branch. Run it from a reviewed checkout of dev, never from the candidate branch.
+"""
+import argparse
+import fcntl
+import importlib.util
+import json
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import time
+from urllib.parse import quote
+
+spec = importlib.util.spec_from_file_location("one_job", Path(__file__).with_name("one-job.py"))
+worker = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(worker)
+require, REPO, ORG, BASE = worker.require, worker.REPO, worker.ORG, worker.BASE
+ROOT = f"repos/{REPO}"
+WORKFLOW_FILES = ("ci-tests.yml", "ci-desktop-packaging.yml", "sandbox-runtime.yml")
+RUN_PATHS = {".github/workflows/ci-tests.yml", ".github/workflows/ci-desktop-packaging.yml"}
+LANE_ORDER = ("runtime", "tests", "package", "ram", "isir")
+# Files whose PR version defines what runs in the guest or how the host admits it.
+SENSITIVE = (".github/", "scripts/ci/local-mac/")
+POLL = 20
+DEADLINE = 6 * 3600
+
+
+def api(path, payload=None, method=None):
+    return worker.api(path, payload, method)
+
+
+def branch_for(pr, sha):
+    return f"ci/local-macos/pr-{pr}/{sha}"
+
+
+def entries_for(branch):
+    return [f"{REPO}/.github/workflows/{name}@refs/heads/{branch}" for name in WORKFLOW_FILES]
+
+
+def check_pr(number, sha, workflows_reviewed):
+    """The operator approves exactly this head; workflow changes need an explicit second look."""
+    pr = api(f"{ROOT}/pulls/{number}")
+    require(pr["number"] == number and pr["state"] == "open" and pr["base"]["ref"] == BASE
+            and pr["base"]["repo"]["full_name"] == REPO, "Expected an open PR into dev")
+    require(pr["head"]["repo"]["full_name"] == REPO,
+            "PR from a fork: its code never runs on the local Mac. Move reviewed commits to a LAWOSS branch first")
+    require(pr["head"]["sha"] == sha, f"PR head is {pr['head']['sha']}, not the reviewed {sha}")
+    compare = api(f"{ROOT}/compare/{BASE}...{sha}")
+    require(compare["behind_by"] == 0, "PR branch does not contain the current dev. Merge dev and review the new head")
+    changed = sorted(f["filename"] for f in compare.get("files", []) if f["filename"].startswith(SENSITIVE))
+    require(not changed or workflows_reviewed,
+            "This head changes CI definitions that would run on the Mac. Review them, then pass --workflows-reviewed: "
+            + ", ".join(changed))
+    return pr
+
+
+def lock(branch, sha):
+    api(f"{ROOT}/git/refs", {"ref": f"refs/heads/{branch}", "sha": sha}, "POST")
+    api(f"{ROOT}/branches/{quote(branch, safe='')}/protection",
+        {"required_status_checks": None, "enforce_admins": True, "required_pull_request_reviews": None,
+         "restrictions": None, "lock_branch": True, "allow_force_pushes": False, "allow_deletions": False}, "PUT")
+    worker.check_locked_push(branch, sha)
+
+
+def branch_exists(branch):
+    result = subprocess.run(["gh", "api", f"{ROOT}/git/ref/heads/{branch}"], capture_output=True, text=True)
+    if result.returncode == 0:
+        return json.loads(result.stdout).get("ref") == f"refs/heads/{branch}"
+    require("(HTTP 404)" in result.stderr, f"Cannot read {branch}: {result.stderr.strip()}")
+    return False
+
+
+def group():
+    found = [g for g in api(f"orgs/{ORG}/actions/runner-groups")["runner_groups"] if g["name"] == worker.GROUP]
+    require(len(found) == 1, "Missing the isolated runner group")
+    return found[0]
+
+
+def set_group_entries(add=(), remove=()):
+    """Change only the given workflow entries, then read back both group settings."""
+    current = group()
+    before = current.get("selected_workflows") or []
+    entries = [e for e in before if e not in remove]
+    entries += [e for e in add if e not in entries]
+    if entries == before:
+        return entries
+    require(entries, "The group must keep at least its reviewed probe entry")
+    base = f"orgs/{ORG}/actions/runner-groups/{current['id']}"
+    api(base, {"restricted_to_workflows": True, "selected_workflows": entries}, "PATCH")
+    repos = api(base + "/repositories")
+    if not (repos["total_count"] == 1 and repos["repositories"][0]["full_name"] == REPO):
+        # GitHub may clear the repository selection when a group changes.
+        api(base + "/repositories", {"selected_repository_ids": [api(ROOT)["id"]]}, "PUT")
+    after = group()
+    require(after["restricted_to_workflows"] and after["visibility"] == "selected"
+            and sorted(after.get("selected_workflows") or []) == sorted(entries), "Group workflows did not apply")
+    repos = api(base + "/repositories")
+    require(repos["total_count"] == 1 and repos["repositories"][0]["full_name"] == REPO,
+            "Runner group must be exclusive to LAWOSS")
+    return entries
+
+
+def runs_for(branch, sha):
+    runs = api(f"{ROOT}/actions/runs?branch={quote(branch, safe='')}&event=push&head_sha={sha}&per_page=20")
+    return [r for r in runs["workflow_runs"] if r["path"] in RUN_PATHS and r["head_branch"] == branch]
+
+
+def jobs_for(run):
+    return api(f"{ROOT}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100")["jobs"]
+
+
+def lane_of(job, run, sha):
+    prefix = f"lawoss-{sha}-{run['id']}-{run['run_attempt']}-"
+    lanes = [label[len(prefix):] for label in job.get("labels", []) if label.startswith(prefix)]
+    return lanes[0] if len(lanes) == 1 else None
+
+
+def next_action(runs, jobs_by_run, sha, wanted, served):
+    """Return ("serve", job), ("cancel", run), ("wait", None) or ("done", None)."""
+    queued = []
+    for run in runs:
+        for job in jobs_by_run[run["id"]]:
+            lane = lane_of(job, run, sha)
+            if lane in wanted and job["status"] == "queued" and job["id"] not in served:
+                queued.append((LANE_ORDER.index(lane), job))
+    if queued:
+        return "serve", min(queued, key=lambda item: item[0])[1]
+    for run in runs:
+        if run["status"] == "completed":
+            continue
+        jobs = jobs_by_run[run["id"]]
+        active = [j for j in jobs if j["status"] != "completed"]
+        stuck = [j for j in active if lane_of(j, run, sha) and (lane_of(j, run, sha) not in wanted or j["id"] in served)]
+        # Only Mac jobs nobody will serve are left: end the run instead of leaving the PR pending.
+        if active and len(stuck) == len(active):
+            return "cancel", run
+    if runs and len(runs) == len(RUN_PATHS) and all(r["status"] == "completed" for r in runs):
+        return "done", None
+    return "wait", None
+
+
+def comment(number, body, enabled):
+    if enabled:
+        api(f"{ROOT}/issues/{number}/comments", {"body": body}, "POST")
+
+
+def cancel_active(branch, sha):
+    for run in runs_for(branch, sha):
+        if run["status"] != "completed":
+            subprocess.run(["gh", "api", "-X", "POST", f"{ROOT}/actions/runs/{run['id']}/cancel"], capture_output=True)
+
+
+def cleanup(branch, sha):
+    """Remove only this branch's group entries, then unlock and delete the branch."""
+    cancel_active(branch, sha)
+    set_group_entries(remove=entries_for(branch))
+    if branch_exists(branch):
+        result = subprocess.run(["gh", "api", "-X", "DELETE", f"{ROOT}/branches/{quote(branch, safe='')}/protection"],
+                                capture_output=True, text=True)
+        require(result.returncode == 0 or "(HTTP 404)" in result.stderr, "Cannot unlock the branch")
+        api(f"{ROOT}/git/refs/heads/{branch}", method="DELETE")
+    try:
+        leftovers = subprocess.run([worker.TART, "list", "--quiet"], capture_output=True, text=True).stdout.split()
+    except OSError:
+        leftovers = []
+    stale = [vm for vm in leftovers if vm.startswith("lawoss-ci-")]
+    if stale:
+        print("Check and delete leftover guests with `tart delete`: " + ", ".join(stale), file=sys.stderr)
+
+
+def serve(number, sha, wanted, notify):
+    branch = branch_for(number, sha)
+    # Never take over or delete a branch this command did not create.
+    require(not branch_exists(branch), f"{branch} already exists. Finish or clean it up first (--cleanup)")
+    results = []
+    try:
+        lock(branch, sha)
+        set_group_entries(add=entries_for(branch))
+        comment(number, f"macOS kontroly pre `{sha}` bežia na izolovanom Macu (vetva `{branch}`).", notify)
+        served, end = set(), time.monotonic() + DEADLINE
+        while time.monotonic() < end:
+            runs = runs_for(branch, sha)
+            action, item = next_action(runs, {r["id"]: jobs_for(r) for r in runs}, sha, wanted, served)
+            if action == "done":
+                break
+            if action == "cancel":
+                api(f"{ROOT}/actions/runs/{item['id']}/cancel", method="POST")
+            elif action == "serve":
+                served.add(item["id"])
+                print(f"Serving {item['name']} ({item['html_url']})", flush=True)
+                try:
+                    vm, url = worker.work(item["id"], sha)
+                    results.append(f"- {item['name']}: success, `{vm}`, {url}")
+                except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                    results.append(f"- {item['name']}: {error}, {item['html_url']}")
+                continue
+            time.sleep(POLL)
+        else:
+            raise RuntimeError("macOS jobs did not finish within the deadline")
+    except BaseException as error:
+        results.append(f"- Prerušené: {str(error) or type(error).__name__}")
+        raise
+    finally:
+        try:
+            cleanup(branch, sha)
+        finally:
+            comment(number, f"macOS kontroly pre `{sha}`:\n" + "\n".join(results or ["- žiadny job"]), notify)
+            print("\n".join(results))
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("pr", type=int)
+    p.add_argument("approved_sha")
+    p.add_argument("--isir", action="store_true", help="Also serve the optional Native ISIR macOS job")
+    p.add_argument("--workflows-reviewed", action="store_true", help="The head changes CI definitions and you reviewed them")
+    p.add_argument("--no-comment", action="store_true", help="Do not comment on the PR")
+    p.add_argument("--cleanup", action="store_true", help="Only cancel runs, remove group entries and delete the branch")
+    args = p.parse_args()
+    require(len(args.approved_sha) == 40 and all(c in "0123456789abcdef" for c in args.approved_sha), "A full SHA is required")
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    state = Path.home() / "Library/Caches/sk.lawoss.ci"
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (state / "worker.lock").open("a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            if args.cleanup:
+                cleanup(branch_for(args.pr, args.approved_sha), args.approved_sha)
+            else:
+                check_pr(args.pr, args.approved_sha, args.workflows_reviewed)
+                lanes = {"runtime", "tests", "package", "ram"} | ({"isir"} if args.isir else set())
+                serve(args.pr, args.approved_sha, lanes, not args.no_comment)
+        except RuntimeError as error:
+            sys.exit(str(error))
