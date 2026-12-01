@@ -22,7 +22,10 @@ export function isNode(value: unknown): value is XmlNode {
 
 // fast-xml-parser needs tens of bytes per character of a long text node (over 1 GB for one 20 MB message),
 // so long base64 runs (dmSignature, dmEncodedContent) are cut out before parsing and put back afterwards.
-const LONG_BASE64_TEXT = /(?<=>)[A-Za-z0-9+/=\s]{65536,}(?=<)/g;
+// The length threshold lives in the replacer: a counted quantifier such as {65536,} overflows V8's regexp stack
+// on runs over about 5 MB (Node and Electron), while Bun accepts it.
+const BASE64_TEXT = /(?<=>)[A-Za-z0-9+/=\s]+(?=<)/g;
+const LONG_TEXT_CHARS = 65536;
 
 function restoreLongText(value: unknown, blobs: ReadonlyMap<string, string>): unknown {
   if (typeof value === "string") return blobs.get(value) ?? value;
@@ -34,7 +37,8 @@ function restoreLongText(value: unknown, blobs: ReadonlyMap<string, string>): un
 export function parseXml(text: string): XmlNode {
   const nonce = randomUUID();
   const blobs = new Map<string, string>();
-  const small = text.replace(LONG_BASE64_TEXT, (run) => {
+  const small = text.replace(BASE64_TEXT, (run) => {
+    if (run.length < LONG_TEXT_CHARS) return run;
     const placeholder = `isds-blob-${nonce}-${blobs.size}`;
     blobs.set(placeholder, run.trim());
     return placeholder;
