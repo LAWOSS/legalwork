@@ -1,5 +1,19 @@
 # LAWOSS downstream patches
 
+## Kľúč trezoru prihlásení v Kľúčenke (2026-12-01)
+
+Šifrovaný trezor prihlásení (`storage-oauth.vault`: OAuth, konektory, heslá prehliadača, dátové schránky) a trezor kľúčov OCR a konektorov firmy (`OcrVault`) mali 32-bajtový kľúč AES v obyčajnom súbore `<trezor>.key` hneď vedľa trezoru. Záloha (Time Machine) alebo synchronizácia profilu tak niesla trezor aj kľúč a z kópie sa dali prečítať všetky heslá. Desktop teraz kľúč zapečatí cez Electron `safeStorage` (macOS Kľúčenka, Windows DPAPI, Linux libsecret) do `<trezor>.key.safe`; bez prístupu do Kľúčenky používateľa (heslo k účtu macOS) je kópia nečitateľná. Pri prvom štarte sa existujúci kľúč **vymení** (trezor sa prešifruje novým kľúčom), aby starý kľúč zo staršej zálohy neotvoril trezor zapísaný potom, a obyčajný `.key` sa zmaže až keď trezor ide otvoriť novým kľúčom. Každý krok sa dá po páde zopakovať. Keď je `.key.safe` a ochrana chýba (samostatný server, iný počítač bez Kľúčenky), trezor vráti doterajšiu chybu „nečitateľné“ a nový kľúč nevytvorí. `LEGALWORK_ENCRYPTION_KEY` má prednosť ako doteraz. Na Linuxe s `basic_text` ostáva obyčajný súbor.
+
+| Súbor | Zmena |
+|---|---|
+| nový `apps/server/src/lawoss/vault-key.ts` (LAWOSS, + test `lawoss/vault-key.test.ts`) | Kľúč trezoru: obyčajný súbor bez ochrany, zapečatený s ochranou, migrácia s výmenou kľúča, `settleVaultKey` pred čítaním trezoru. |
+| `apps/server/src/file-storage/oauth/vault.ts` | `key()` volá `vaultKey`, `all()` najprv `settleVaultKey`; chyby kľúča → `storage_signin_unreadable`. AAD do konštanty. Riadky `🟡 LAWOSS`. |
+| `apps/server/src/ocr/vault.ts` | To isté pre `OcrVault`; chyby kľúča → `ocr_keys_unreadable`. |
+| `apps/server/src/embedded.ts` | Voliteľná `vaultKeyProtector` (len hostiteľ), nastaví sa pred načítaním konfigurácie. |
+| nový `apps/desktop/electron/vault-key-protector.mjs` (LAWOSS, + test), `apps/desktop/electron/runtime.mjs`, `apps/desktop/package.json` | Ochrana zo `safeStorage` (nedostupná pri `basic_text`), odovzdaná vloženému serveru; test v zozname `test`. |
+
+Mimo rozsahu: kľúč Google Workspace (`apps/server/src/extensions/google-workspace.ts`, červená zóna) a `auth.json` enginu s kľúčmi poskytovateľov modelov ostávajú v obyčajných súboroch.
+
 ## Linux unit-tests: kroky nad `apps/server/dist` len po builde servera (2026-12-01)
 
 Po #641 padol push `99e0aa593` (len CI súbory, `engine=false`) o krok ďalej: `Verify private desktop engine authentication after server build` nenašiel `apps/server/dist/embedded.js`. Rovnakú závislosť majú natívne ISIR testy (`bootstrap`, `provider` importujú `apps/server/dist`) a kontrola `check-packaged-server-imports.mjs`.

@@ -20,6 +20,7 @@ import { killProcessTree } from "./lawoss-process-tree.mjs";
 import { downloadOpencodeBinary, opencodeRelease, opencodeReleaseTarget } from "./opencode-release.mjs";
 import { expectedOpencodeVersion } from "@legalwork/opencode-release/candidate";
 import { installSelectedOpencodeEngine, opencodeEngineSelection } from "@legalwork/opencode-release/selection";
+import { vaultKeyProtector } from "./vault-key-protector.mjs"; // 🟡 LAWOSS
 
 const __runtimeDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -1536,6 +1537,7 @@ export function createRuntimeManager({ app, desktopRoot, listLocalWorkspacePaths
       rawHttpNodeExecutable: existingNodeExecutable,
       toolImageRasterRuntime: () => ({ executable: existingNodeExecutable(), ...toolImageRasterModules({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, serverEntry: embeddedPath }) }),
       opencodeSdkDirectory: bundledOpencodeSdkDirectory({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, desktopRoot }),
+      vaultKeyProtector: vaultKeyProtector((await import("electron")).safeStorage), // 🟡 LAWOSS
       decryptLegacyConnectorSecrets: async (value) => {
         const { safeStorage } = await import("electron");
         return safeStorage.decryptString(Buffer.from(value, "base64"));
