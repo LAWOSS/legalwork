@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import JSZip from "jszip";
 import { ArrowLeft, Blocks, Bot, ChevronRight, FileArchive, FolderOpen, Github, Loader2, Package, Plug, RefreshCw, Search, Terminal, TriangleAlert, Workflow } from "lucide-react";
-import type { PluginImportCandidate, PluginImportPreview, PluginImportProvider, PluginImportRequest, PluginImportSource, PluginImportScope, PluginImportUpdate } from "@legalwork/types/plugin-import";
+import type { PluginImportBulkRequest, PluginImportBulkResult, PluginImportCandidate, PluginImportPreview, PluginImportProvider, PluginImportRequest, PluginImportSource, PluginImportScope, PluginImportUpdate } from "@legalwork/types/plugin-import";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -17,11 +17,13 @@ import { HubTabs } from "../segmented-tabs";
 import { groupPluginImportCandidates, pluginImportCandidateKey, pluginImportDestination, pluginImportName } from "./plugin-import-presentation";
 import { packageParts } from "./plugin-package-contents";
 import type { SkillImportSource } from "./skills-view";
+import { PluginImportBulk, usePluginImportBulk } from "@/lawoss/domains/marketplace/plugin-import-bulk";
 
 export type PluginImportStore = {
   discoverPluginImports(provider: PluginImportProvider): Promise<PluginImportCandidate[]>;
   previewPluginImports(request: PluginImportRequest): Promise<PluginImportPreview[]>;
   installPluginImport(request: PluginImportRequest): Promise<PluginImportPreview>;
+  installPluginImports?: (request: PluginImportRequest, items: PluginImportBulkRequest["items"]) => Promise<PluginImportBulkResult[]>;
   refreshPluginImport(preview: PluginImportPreview): Promise<void>;
   checkPluginImportUpdate?: (pluginId: string) => Promise<PluginImportUpdate>;
   rollbackPluginImport?: (pluginId: string) => Promise<void>;
@@ -127,6 +129,8 @@ export function PluginImportDialog(props: { connectionsOnly?: boolean; store: Pl
   const [choosingWorkflows, setChoosingWorkflows] = useState(false);
   const [editingWorkflows, setEditingWorkflows] = useState(false);
   const [installed, setInstalled] = useState<PluginImportPreview | null>(null);
+  const [bulk, dispatchBulk] = usePluginImportBulk();
+  const bulkActive = bulk.phase.kind !== "select";
   const scope = "global";
   const [acknowledgePartial, setAcknowledgePartial] = useState(false);
   const [repositoryUrl, setRepositoryUrl] = useState("");
@@ -195,6 +199,7 @@ export function PluginImportDialog(props: { connectionsOnly?: boolean; store: Pl
     setSource(null);
     setSourceLabel(label);
     setStep("review");
+    dispatchBulk({ type: "reset" });
     try {
       const items = await props.store.previewPluginImports({ source: nextSource, scope, detectFormat: true, ...workflowOptions(), ...(props.initialSource === nextSource ? { root: props.initialRoot } : {}) });
       if (!mounted.current) return;
@@ -292,7 +297,23 @@ export function PluginImportDialog(props: { connectionsOnly?: boolean; store: Pl
     finally { if (mounted.current) setChecking(false); }
   };
 
-  return <Dialog open onOpenChange={open => { if (!open && !installing) props.onClose(); }}>
+  // Workflow conversion is chosen per package, so workflow imports keep the single-package review.
+  const installMany = props.initialAsWorkflow ? undefined : props.store.installPluginImports;
+  const installSelected = async (roots: string[], acknowledge: boolean) => {
+    if (!source || !installMany) return [];
+    const results = await installMany({ source, scope, detectFormat: true, ...workflowOptions(), acknowledgePartial: acknowledge }, previews.filter(item => roots.includes(item.root)).map(item => ({ root: item.root, digest: item.digest })));
+    const imported = previews.filter(preview => results.some(result => result.root === preview.root && result.status === "installed"));
+    // One library refresh for the whole batch instead of one per package.
+    if (imported.length) await props.store.refreshPluginImport({ ...imported[0], components: imported.flatMap(item => item.components) }).catch(() => toast.error(t("extensions.import_library_failed")));
+    return results;
+  };
+  const finishBulk = async (results: PluginImportBulkResult[]) => {
+    const first = previews.find(preview => results.some(result => result.root === preview.root && result.status === "installed"));
+    if (first) await props.onImported(first);
+    props.onClose();
+  };
+
+  return <Dialog open onOpenChange={open => { if (!open && !installing && !bulkActive) props.onClose(); }}>
     <DialogContent className={provider ? `flex max-h-[calc(100dvh-3rem)] flex-col gap-0 bg-background p-0 ${compactReview ? "sm:max-w-md" : "sm:max-w-2xl"}` : "bg-background"} showCloseButton={!installing} finalFocus={props.returnFocus}>
       {provider === null ? <>
         <DialogHeader className="pe-6"><DialogTitle>{t("integrations.import_title")}</DialogTitle><DialogDescription>{t(props.connectionsOnly ? "catalog.import_description" : props.initialAsWorkflow ? "integrations.import_workflow_description" : "integrations.import_choose_provider")}</DialogDescription></DialogHeader>
@@ -364,7 +385,8 @@ export function PluginImportDialog(props: { connectionsOnly?: boolean; store: Pl
           </div>}
           {sourceMode === "files" ? null : <div className="flex items-center gap-2"><Input aria-label={t("extensions.import_repository_url")} placeholder="https://github.com/owner/repository" value={repositoryUrl} onChange={event => setRepositoryUrl(event.target.value)} /><Button variant="outline" disabled={!repositoryUrl.trim()} onClick={() => void preview({ provider, url: repositoryUrl.trim() }, repositoryUrl.trim())}>{t("extensions.import_review")}</Button></div>}
         </> : busy ? <div className="flex min-h-40 flex-col items-center justify-center gap-3 text-center" role="status"><Loader2 className="size-6 animate-spin text-muted-foreground motion-reduce:animate-none" /><p className="font-medium">{t("extensions.import_reading", { name: sourceLabel })}</p><p className="text-sm text-muted-foreground">{t("extensions.import_working")}</p></div> : selected ? <>
-          {previews.length > 1 ? <div className="space-y-2"><p className="text-sm text-muted-foreground">{t("extensions.import_select_package")}</p><div className="flex flex-wrap gap-2">{previews.map(item => <Button key={item.root} size="sm" variant={selectedRoot === item.root ? "secondary" : "outline"} disabled={installing || choosingWorkflows} aria-pressed={selectedRoot === item.root} onClick={() => void checkPackage(item.root)}>{pluginImportName(item)}</Button>)}</div></div> : null}
+          {installMany && previews.length > 1 ? <PluginImportBulk state={bulk} dispatch={dispatchBulk} previews={previews} selectedRoot={selectedRoot} disabled={installing || choosingWorkflows} onReview={root => void checkPackage(root)} onInstall={installSelected} onDone={results => void finishBulk(results)} /> : previews.length > 1 ? <div className="space-y-2"><p className="text-sm text-muted-foreground">{t("extensions.import_select_package")}</p><div className="flex flex-wrap gap-2">{previews.map(item => <Button key={item.root} size="sm" variant={selectedRoot === item.root ? "secondary" : "outline"} disabled={installing || choosingWorkflows} aria-pressed={selectedRoot === item.root} onClick={() => void checkPackage(item.root)}>{pluginImportName(item)}</Button>)}</div></div> : null}
+          {bulkActive ? null : <>
           <div className="space-y-3">
             <div className="flex items-center gap-3">
               <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-border text-muted-foreground"><ReviewIcon className="size-5" /></div>
@@ -394,13 +416,14 @@ export function PluginImportDialog(props: { connectionsOnly?: boolean; store: Pl
           </div> : null}
           {selected.warnings.length === 1 ? <div className="flex items-start gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2.5"><TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-11" /><p className="text-sm leading-relaxed text-muted-foreground">{selected.warnings[0]}</p></div> : selected.warnings.length > 1 ? <details className="rounded-xl border border-border bg-muted/30 px-4 py-3"><summary className="cursor-pointer text-sm font-medium"><span className="inline-flex items-center gap-2"><TriangleAlert className="size-4 text-amber-11" />{t("extensions.import_compatibility", { count: selected.warnings.length })}</span></summary><ul className="mt-3 list-disc space-y-2 ps-5 text-sm leading-relaxed text-muted-foreground">{selected.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul></details> : null}
           <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">{t("extensions.import_details")}</summary><div className="mt-3 space-y-3 rounded-lg bg-muted/30 p-3"><p className="break-all text-xs text-muted-foreground">{source && "path" in source ? source.path : sourceLabel}</p><PluginImportChecks preview={selected} name={reviewName} needsCheck={needsCheck} importable={importable} onCheck={() => void checkPackage(selected.root, true)} technical />{selected.version ? <p className="text-xs text-muted-foreground">{t("extensions.import_version", { version: selected.version })}</p> : null}<p className="text-xs text-muted-foreground">{t("extensions.import_file_count", { count: selected.fileCount })} · {(selected.bytes / 1024 / 1024).toFixed(1)} MB</p><p className="text-xs leading-relaxed text-muted-foreground">{t(source && "path" in source && source.connector?.pluginRoot !== undefined ? "extensions.import_bundled_connector_resources" : selected.format === "connectors" ? "extensions.import_connector_resources" : "extensions.import_resources")}</p>{copies.length > 1 ? <div className="space-y-2"><p className="text-xs font-medium">{t("extensions.import_other_copies")}</p>{copies.map(copy => <Button key={pluginImportCandidateKey(copy)} variant="outline" size="sm" className="h-auto w-full justify-start whitespace-normal text-start" disabled={installing} aria-pressed={source !== null && "path" in source && source.path === copy.path} onClick={() => void preview({ provider, path: copy.path, connector: copy.connector, marketplace: copy.marketplace }, pluginImportName(copy))}><span className="min-w-0"><span className="block">{copy.version || pluginImportName(copy)}</span><span className="block break-all text-xs text-muted-foreground">{copy.path}</span></span></Button>)}</div> : null}</div></details>
+          </>}
         </> : null}
         {error ? <div role="alert" className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</div> : null}
       </div>
 
       <input ref={zipInput} type="file" accept=".zip,.plugin,application/zip" className="hidden" aria-label={t("extensions.import_choose_zip")} onChange={event => { void upload(event.target.files, false); event.target.value = ""; }} />
       <input ref={element => { folderInput.current = element; element?.setAttribute("webkitdirectory", ""); }} type="file" multiple className="hidden" aria-label={t("extensions.import_choose_folder")} onChange={event => { void upload(event.target.files, true); event.target.value = ""; }} />
-      {step === "review" ? <DialogFooter className="mx-0 mb-0 shrink-0 flex-row items-center justify-between gap-3 px-6 py-4 sm:justify-between">
+      {step === "review" && !bulkActive ? <DialogFooter className="mx-0 mb-0 shrink-0 flex-row items-center justify-between gap-3 px-6 py-4 sm:justify-between">
         <Button variant="ghost" disabled={busy || installing || choosingWorkflows} onClick={() => { setStep("choose"); setEditingWorkflows(false); setError(null); }}><ArrowLeft />{t("common.back")}</Button><Button disabled={busy || installing || choosingWorkflows || editingWorkflows || !importable || !source || selected?.readiness === "partial" && !acknowledgePartial} aria-busy={installing} onClick={() => void install()}>{installing ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : null}{t(installing ? "extensions.import_installing" : installed ? "extensions.import_retry" : excluded.length && importable ? "extensions.import_supported_items" : props.initialSource ? "extensions.import_update" : destination?.connectorName && importable ? "extensions.import_and_setup" : "extensions.import_install", { name: packageName })}</Button>
       </DialogFooter> : null}
       </>}
