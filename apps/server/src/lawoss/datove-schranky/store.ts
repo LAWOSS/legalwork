@@ -28,6 +28,17 @@ export type DataBoxStore = {
 
 const missing = () => new ApiError(404, "data_box_account_not_found", "This data box is not connected.");
 
+/** ISDS passwords expire after 90 days; a refused login near that age is most likely the expiry. */
+const PASSWORD_EXPIRY_HINT_MS = 85 * 24 * 60 * 60 * 1000;
+
+/** The failure as the lawyer should read it: a plain refusal of an old password says the password expired. */
+function explained(error: unknown, account: StoredDataBoxAccount, at: Date): unknown {
+  const old = at.getTime() - Date.parse(account.passwordSavedAt) > PASSWORD_EXPIRY_HINT_MS;
+  return error instanceof IsdsFailure && error.detail.kind === "auth" && old
+    ? new IsdsFailure({ kind: "password_expired", message: "The password is over 85 days old; ISDS passwords expire after 90 days." })
+    : error;
+}
+
 function credentialStateOf(error: unknown): CredentialState | null {
   if (!(error instanceof IsdsFailure)) return null;
   if (error.detail.kind === "password_expired") return "password_expired";
@@ -113,12 +124,17 @@ export function createDataBoxStore(config: ServerConfig, options: { clientFor?: 
     },
     async use(id, work) {
       const account = await stored(id);
+      // Repeated logins with a refused password can lock the box in ISDS; Settings asks for the new one.
+      if (account.credentialState === "rejected") {
+        throw new ApiError(422, "data_box_credentials_rejected", "The data box refused the saved password. Save the current password in Settings › Integrations › Datové schránky; until then the app does not sign in to this box.");
+      }
       const client = clientFor({ environment: account.environment, username: account.username, password: account.password });
       try {
         const result = await work(client, publicAccount(account));
         if (account.credentialState !== "ok") await change(id, (current) => ({ ...current, credentialState: "ok" })).catch(() => undefined);
         return result;
-      } catch (error) {
+      } catch (caught) {
+        const error = explained(caught, account, now());
         const state = credentialStateOf(error);
         if (state !== null && state !== account.credentialState) await change(id, (current) => ({ ...current, credentialState: state })).catch(() => undefined);
         throw error;

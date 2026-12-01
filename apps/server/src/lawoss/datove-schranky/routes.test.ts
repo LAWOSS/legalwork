@@ -2,6 +2,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import type { Actor } from "../../types.js";
+import { IsdsFailure } from "./isds-runtime.js";
+import { createDataBoxStore } from "./store.js";
 import { connectedBox, harness, PASSWORD, USERNAME, type Harness } from "./test-support/fixtures.js";
 
 const open: Harness[] = [];
@@ -103,4 +105,35 @@ test("a password ISDS starts refusing later marks the box, and a working call cl
   expect(await h.call("GET", "/lawoss/datove-schranky")).toMatchObject({ json: { accounts: [{ credentialState: "password_expired" }] } });
   await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy`, { actor: COLLABORATOR });
   expect(await h.call("GET", "/lawoss/datove-schranky")).toMatchObject({ json: { accounts: [{ credentialState: "ok" }] } });
+});
+
+test("a box whose password ISDS rejected is not signed in to again until a new password is saved", async () => {
+  const h = await start();
+  const id = await connectedBox(h);
+  const list = () => h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy`, { actor: COLLABORATOR });
+  h.isds.failNext("listMessages:received", { kind: "auth" });
+  expect(await list()).toMatchObject({ status: 422, json: { code: "data_box_auth" } });
+  const asked = h.isds.calls.length;
+  expect(await list()).toMatchObject({ status: 422, json: { code: "data_box_credentials_rejected" } });
+  expect(await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/hledat?dbId=soud001`, { actor: COLLABORATOR })).toMatchObject({ status: 422, json: { code: "data_box_credentials_rejected" } });
+  expect(h.isds.calls.length).toBe(asked);
+  expect(await h.call("PATCH", `/lawoss/datove-schranky/${id}`, { body: { password: PASSWORD } })).toMatchObject({ status: 200, json: { account: { credentialState: "ok" } } });
+  expect(await list()).toMatchObject({ status: 200 });
+});
+
+test("a refused login with a password saved over 85 days ago is reported as an expired password", async () => {
+  const h = await start();
+  const saved = new Date("2026-01-01T00:00:00.000Z");
+  const old = createDataBoxStore(h.config, { clientFor: h.isds.clientFor, now: () => saved });
+  const account = await old.add({ label: "Kancelář", environment: "test", username: USERNAME, password: PASSWORD });
+  const later = createDataBoxStore(h.config, { clientFor: h.isds.clientFor, now: () => new Date("2026-03-30T00:00:00.000Z") });
+  h.isds.failNext("listMessages:received", { kind: "auth" });
+  const failure = await later.use(account.id, (client) => client.listMessages({ direction: "received" })).catch((error: unknown) => error);
+  expect(failure instanceof IsdsFailure && failure.detail.kind).toBe("password_expired");
+  expect(await later.list()).toMatchObject([{ credentialState: "password_expired" }]);
+  const recent = createDataBoxStore(h.config, { clientFor: h.isds.clientFor, now: () => new Date("2026-01-20T00:00:00.000Z") });
+  await recent.update(account.id, { password: PASSWORD });
+  h.isds.failNext("listMessages:received", { kind: "auth" });
+  const refused = await recent.use(account.id, (client) => client.listMessages({ direction: "received" })).catch((error: unknown) => error);
+  expect(refused instanceof IsdsFailure && refused.detail.kind).toBe("auth");
 });
