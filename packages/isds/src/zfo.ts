@@ -54,48 +54,60 @@ function readTlv(bytes: Uint8Array, pos: number, limit: number): Tlv {
   return end > limit ? notCms() : { tag, constructed, start: pos + 2 + count, end };
 }
 
-/** Children of a constructed TLV and the position right after it (after the end-of-contents octets if indefinite). */
-function children(bytes: Uint8Array, parent: Tlv, limit: number, depth: number): { items: Tlv[]; after: number } {
+/** Walks the children of a constructed TLV; returns the position right after it (after the end-of-contents octets if indefinite). */
+function walk(bytes: Uint8Array, parent: Tlv, limit: number, depth: number, visit?: (child: Tlv) => void): number {
   if (depth > MAX_DEPTH || !parent.constructed) notCms();
-  const items: Tlv[] = [];
   const stop = parent.end ?? limit;
   let pos = parent.start;
   for (;;) {
-    if (parent.end === null && bytes[pos] === 0 && bytes[pos + 1] === 0) return { items, after: pos + 2 };
-    if (pos === parent.end) return { items, after: pos };
+    if (parent.end === null && bytes[pos] === 0 && bytes[pos + 1] === 0) return pos + 2;
+    if (pos === parent.end) return pos;
     const child = readTlv(bytes, pos, stop);
-    items.push(child);
-    pos = child.end ?? children(bytes, child, stop, depth + 1).after;
+    visit?.(child);
+    pos = child.end ?? walk(bytes, child, stop, depth + 1);
   }
+}
+
+/** The first `count` children of a constructed TLV, without collecting the rest. */
+function firstChildren(bytes: Uint8Array, parent: Tlv, limit: number, depth: number, count: number): (Tlv | undefined)[] {
+  const items: Tlv[] = [];
+  walk(bytes, parent, limit, depth, (child) => { if (items.length < count) items.push(child); });
+  return Array.from({ length: count }, (_, i) => items[i]);
 }
 
 function sameBytes(bytes: Uint8Array, tlv: Tlv, expected: Uint8Array): boolean {
   return tlv.end !== null && tlv.end - tlv.start === expected.length && expected.every((byte, i) => bytes[tlv.start + i] === byte);
 }
 
+// Real ZFOs use 1000-byte parts; a payload of tiny or empty parts only inflates memory (one object per part).
+const MIN_AVERAGE_PART_BYTES = 64;
+
 function octets(bytes: Uint8Array, tlv: Tlv, limit: number, depth: number, out: Uint8Array[]): void {
   if ((tlv.tag & 0xdf) !== 0x04) notCms();
   if (!tlv.constructed) {
-    out.push(bytes.subarray(tlv.start, tlv.end ?? notCms()));
+    const end = tlv.end ?? notCms();
+    if (end === tlv.start) return;
+    if (out.length > bytes.byteLength / MIN_AVERAGE_PART_BYTES + 16) notCms();
+    out.push(bytes.subarray(tlv.start, end));
     return;
   }
-  for (const part of children(bytes, tlv, limit, depth).items) octets(bytes, part, tlv.end ?? limit, depth + 1, out);
+  walk(bytes, tlv, limit, depth, (part) => octets(bytes, part, tlv.end ?? limit, depth + 1, out));
 }
 
 function unwrapCms(bytes: Uint8Array): Uint8Array {
   const limit = bytes.byteLength;
   const contentInfo = readTlv(bytes, 0, limit);
   if (contentInfo.tag !== 0x30) notCms();
-  const [type, wrapped] = children(bytes, contentInfo, limit, 0).items;
+  const [type, wrapped] = firstChildren(bytes, contentInfo, limit, 0, 2);
   if (!type || type.tag !== 0x06 || !sameBytes(bytes, type, SIGNED_DATA_OID) || !wrapped || wrapped.tag !== 0xa0) notCms();
-  const [signedData] = children(bytes, wrapped, limit, 1).items;
+  const [signedData] = firstChildren(bytes, wrapped, limit, 1, 1);
   if (!signedData || signedData.tag !== 0x30) notCms();
-  const encap = children(bytes, signedData, limit, 2).items[2];
+  const [, , encap] = firstChildren(bytes, signedData, limit, 2, 3);
   if (!encap || encap.tag !== 0x30) notCms();
-  const explicit = children(bytes, encap, limit, 3).items[1];
+  const [, explicit] = firstChildren(bytes, encap, limit, 3, 2);
   if (!explicit) return fail({ kind: "invalid_zfo", message: "SignedData has no encapsulated content" });
   if (explicit.tag !== 0xa0) notCms();
-  const [content] = children(bytes, explicit, limit, 4).items;
+  const [content] = firstChildren(bytes, explicit, limit, 4, 1);
   if (!content) return fail({ kind: "invalid_zfo", message: "SignedData has no encapsulated content" });
   const parts: Uint8Array[] = [];
   octets(bytes, content, limit, 5, parts);

@@ -190,6 +190,15 @@ describe("parseZfo", () => {
     expect(parsed.files.map((f) => f.bytes.byteLength)).toEqual([26_000_000]);
   }, 60_000);
 
+  test("refuses content split into tiny parts instead of holding an object per byte", () => {
+    try {
+      parseZfo(largeZfo(messageXml(file("drobne.pdf", "x".repeat(300_000))), 1));
+      throw new Error("expected failure");
+    } catch (error) {
+      expect(error instanceof IsdsFailure && error.detail.kind).toBe("not_cms");
+    }
+  });
+
   test("reads a ZFO handed over as a view into a larger buffer", () => {
     const zfo = largeZfo(messageXml(file("view.pdf", "in-view")));
     const view = Buffer.concat([Buffer.from([1, 2, 3]), zfo, Buffer.from([4])]).subarray(3, 3 + zfo.byteLength);
