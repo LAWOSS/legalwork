@@ -144,6 +144,7 @@ import { researchExperience, researchExperienceOwner, researchWebsiteExperienceO
 import { researchExperienceAction } from "./research-experience-schema.js";
 import { installPluginImport, rollbackPluginImport, assertPluginUnmodified } from "./plugin-import-install.js";
 import { preparePluginImport, reviewedPluginImport, assertImportable, currentPluginImportTarget } from "./plugin-import-checks.js";
+import { installPluginImportsInOrder, parsePluginImportBulkRequest } from "./lawoss/plugin-import-bulk.js";
 import { assertPluginDestination, installCloudPlugin, readCloudPluginResolved, readInstalledCloudPlugins, removeCloudPlugin, resolveWorkspaceInstallPath } from "./cloud-plugins.js";
 import { parseClaudePluginSource } from "./claude-plugin-bundle.js";
 import {
@@ -2581,6 +2582,36 @@ function createRoutes(
       await syncRuntimeMcpToOpencodeEngine(config, target).catch(() => undefined);
     }
     return jsonResponse({ item: imported, preview: plan.preview });
+  });
+
+  // 🟡 LAWOSS: hromadný import z jedného marketplace, PATCHES.md.
+  addRoute(routes, "POST", "/workspace/:id/plugin-imports/install-many", "client", async ctx => {
+    const request = parsePluginImportBulkRequest(await readJsonBodyLimited(ctx.request, 91 * 1024 * 1024));
+    if ("path" in request.source || request.scope === "global") ctx.actor = await requireHostToken(ctx.request, config);
+    else requireClientScope(ctx, "collaborator");
+    ensureWritable(config);
+    const workspace = await resolveWorkspace(config, ctx.params.id);
+    const plans = (await resolvePluginImports({ ...request, root: undefined }, workspace.path)).filter(plan => request.items.some(item => item.root === plan.preview.root));
+    if (plans.some(plan => plan.resolved.plugin.sourceKind === "plugin")) await requireOrgPolicyAllows(config, "plugins.allowCustom");
+    if (plans.some(plan => plan.preview.components.some(entry => entry.type === "skill"))) await requireOrgPolicyAllows(config, "skills.allowCustom");
+    if (plans.some(plan => plan.preview.connectors?.length || plan.preview.components.some(entry => entry.type === "mcp"))) await requireOrgPolicyAllows(config, "connectors.allowCustom");
+    const global = request.scope === "global";
+    const target = global ? globalOpencodeConfigDir() : join(workspace.path, ".opencode");
+    await requireApproval(ctx, { workspaceId: workspace.id, action: "cloud_plugins.install", summary: `Import ${request.items.length} packages from ${request.source.provider}`, paths: global ? [globalOpencodeConfigDir(), globalSkillsDir()] : [target] });
+    const items = await installPluginImportsInOrder(plans, request.items, request.acknowledgePartial === true, {
+      target: plan => currentPluginImportTarget(config, workspace.id, workspace.path, request.scope, plan.preview.id),
+      install: async plan => {
+        await installPluginImport(config, workspace.id, workspace.path, plan, global);
+        await recordAudit(workspace.path, { id: shortId(), workspaceId: workspace.id, actor: ctx.actor ?? { type: "remote" }, action: "cloud_plugins.install", target, summary: `Imported ${plan.preview.name} (${request.source.provider}, ${request.scope})`, timestamp: Date.now() });
+      },
+    });
+    if (items.some(item => item.status === "installed")) {
+      for (const affected of global ? config.workspaces : [workspace]) {
+        for (const reason of ["skills", "agents", "commands", "mcp"] satisfies Array<"skills" | "agents" | "commands" | "mcp">) emitReloadEvent(ctx.reloadEvents, affected, reason);
+        await syncRuntimeMcpToOpencodeEngine(config, affected).catch(() => undefined);
+      }
+    }
+    return jsonResponse({ items });
   });
 
   addRoute(routes, "GET", "/workspace/:id/cloud-plugins", "client", async (ctx) => {
