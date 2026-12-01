@@ -26,7 +26,8 @@ export async function readBoundedText(response: Response, limitBytes: number): P
   if (response.body === null) return "";
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8");
-  const parts: string[] = [];
+  // Appending keeps one growing string; collecting parts and joining them held the response twice.
+  let text = "";
   let total = 0;
   for (;;) {
     const { done, value } = await reader.read();
@@ -36,10 +37,9 @@ export async function readBoundedText(response: Response, limitBytes: number): P
       await reader.cancel();
       return fail({ kind: "too_large", limitBytes });
     }
-    parts.push(decoder.decode(value, { stream: true }));
+    text += decoder.decode(value, { stream: true });
   }
-  parts.push(decoder.decode());
-  return parts.join("");
+  return text + decoder.decode();
 }
 
 export function createFetchTransport(limitBytes = MAX_RESPONSE_BYTES): IsdsTransport {
