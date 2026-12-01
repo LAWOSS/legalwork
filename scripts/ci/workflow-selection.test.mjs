@@ -64,7 +64,7 @@ test('failed prerequisites cannot become successful selected-check summaries', (
 
 test('Windows ARM64 runtime and packaging install Bun without restoring a drive-specific cache', () => {
   const desktop = workflow('ci-desktop-packaging').jobs;
-  for (const job of [workflow('sandbox-runtime').jobs.runtime, desktop['package-smoke'], desktop['isir-native']]) {
+  for (const job of [workflow('sandbox-runtime').jobs.runtime, desktop['package-smoke'], desktop['isir-native'], workflow('alpha-windows-x64').jobs['publish-alpha-windows']]) {
     const setup = job.steps.find(step => step.uses?.startsWith('oven-sh/setup-bun@'));
     assert.equal(setup.with['no-cache'], "${{ matrix.os == 'windows-11-arm' }}");
   }
