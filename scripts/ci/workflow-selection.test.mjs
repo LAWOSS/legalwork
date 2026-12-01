@@ -69,6 +69,11 @@ test('failed prerequisites cannot become successful selected-check summaries', (
   assert.throws(() => run({ build: { result: 'cancelled' } }));
 });
 
+test('Linux Node SQLite gate requires the engine-gated server build', () => {
+  const step = main.jobs['unit-tests'].steps.find(item => item.name === 'Verify native server SQLite under Node');
+  assert.equal(step.if, "runner.os == 'Linux' && needs.changes.outputs.engine == 'true'");
+});
+
 test('Windows ARM64 runtime and packaging install Bun without restoring a drive-specific cache', () => {
   const desktop = workflow('ci-desktop-packaging').jobs;
   for (const job of [workflow('sandbox-runtime').jobs.runtime, desktop['package-smoke'], desktop['isir-native']]) {
