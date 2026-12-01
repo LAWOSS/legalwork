@@ -2,6 +2,7 @@ import * as asn1js from "asn1js";
 import { ContentInfo, SignedData } from "pkijs";
 import { dedupeNames, safeAttachmentName } from "./attachments.js";
 import { fail } from "./errors.js";
+import { MAX_RESPONSE_BYTES } from "./transport.js";
 import { type DeliveryEvent, type MessageEnvelope, readEnvelope, readEvents } from "./model.js";
 import { type XmlNode, childNode, childNodes, field, isNode, parseXml } from "./xml.js";
 
@@ -23,12 +24,16 @@ export type ParsedZfo = {
 
 const SIGNED_DATA_OID = "1.2.840.113549.1.7.2";
 
+// asn1js stops at 16 MiB and 10 000 nodes by default, below a 20 MB message (base64 inside the ZFO) or BER
+// content split into small chunks. The transport already caps a response at MAX_RESPONSE_BYTES.
+const BER_LIMITS = { maxContentLength: MAX_RESPONSE_BYTES, maxNodes: 1_000_000 };
+
 function arrayBufferOf(bytes: Uint8Array): ArrayBuffer {
   return new Uint8Array(bytes).buffer;
 }
 
 function unwrapCms(bytes: Uint8Array): Uint8Array {
-  const parsed = asn1js.fromBER(arrayBufferOf(bytes));
+  const parsed = asn1js.fromBER(arrayBufferOf(bytes), BER_LIMITS);
   if (parsed.offset === -1) return fail({ kind: "not_cms" });
   let contentInfo: ContentInfo;
   let signedData: SignedData;

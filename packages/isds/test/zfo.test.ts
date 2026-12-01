@@ -102,6 +102,25 @@ function berZfo(xml: string): Uint8Array {
   return new Uint8Array(indefinite(0x30, signedOid, indefinite(0xa0, signedData)));
 }
 
+// Definite lengths of any size, for fixtures larger than the short-form helper above allows.
+function derLong(tag: number, ...parts: Uint8Array[]): Uint8Array {
+  const content = Buffer.concat(parts);
+  const length: number[] = [];
+  for (let rest = content.length; rest > 0; rest = Math.floor(rest / 256)) length.unshift(rest % 256);
+  const head = content.length < 0x80 ? [content.length] : [0x80 | length.length, ...length];
+  return Buffer.concat([Buffer.from([tag, ...head]), content]);
+}
+
+function largeZfo(xml: string, chunkBytes?: number): Uint8Array {
+  const data = Buffer.from(xml, "utf8");
+  const octets = chunkBytes === undefined ? derLong(0x04, data)
+    : derLong(0x24, ...Array.from({ length: Math.ceil(data.length / chunkBytes) }, (_, i) => derLong(0x04, data.subarray(i * chunkBytes, (i + 1) * chunkBytes))));
+  const oid = (bytes: number[]) => Buffer.from([0x06, bytes.length, ...bytes]);
+  const encap = derLong(0x30, oid([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01]), derLong(0xa0, octets));
+  const signedData = derLong(0x30, Buffer.from([0x02, 0x01, 0x01]), derLong(0x31), encap, derLong(0x31));
+  return derLong(0x30, oid([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02]), derLong(0xa0, signedData));
+}
+
 describe("parseZfo", () => {
   test("round-trips a signed message with two files", async () => {
     const xml = messageXml(file("rozsudek.pdf", "PDF-1") + file("priloha.txt", "hello", "text/plain"));
@@ -152,6 +171,18 @@ describe("parseZfo", () => {
     expect(parsed.kind).toBe("delivery_info");
     expect(parsed.events.map((e) => e.description)).toEqual(["EV1: dodana", "EV5: prihlaseni"]);
     expect(parsed.files).toEqual([]);
+  });
+
+  test("reads a message near the 20 MB limit, whose ZFO is larger than 16 MiB", () => {
+    const size = 19 * 1024 * 1024;
+    const zfo = largeZfo(messageXml(file("velka.pdf", "A".repeat(size))));
+    expect(zfo.byteLength).toBeGreaterThan(16 * 1024 * 1024);
+    expect(parseZfo(zfo).files.map((f) => [f.name, f.bytes.byteLength])).toEqual([["velka.pdf", size]]);
+  });
+
+  test("reads BER content split into many small chunks", () => {
+    const parsed = parseZfo(largeZfo(messageXml(file("chunky.pdf", "x".repeat(1_500_000))), 100));
+    expect(parsed.files.map((f) => f.bytes.byteLength)).toEqual([1_500_000]);
   });
 
   test("rejects input that is not CMS", () => {
