@@ -73,3 +73,9 @@ describe("safeAttachmentName", () => {
     expect(safeAttachmentName("Usnesení č. 12 – příloha.pdf")).toBe("Usnesení č. 12 – příloha.pdf");
   });
 });
+
+test("an attachment name with bidi or line-separator characters is shown and sent the same way", () => {
+  const name = safeAttachmentName("faktura\u202Efdp\u2028.exe.pdf");
+  expect(name).not.toMatch(/[\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/);
+  expect(name.endsWith(".pdf")).toBe(true);
+});
