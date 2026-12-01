@@ -167,6 +167,16 @@ test("koord. #115: an office memory record (L1/L3) asks a card always: after a b
   await writeRuntimeOpencodeConfig(config, GLOBAL_TOOL_PERMISSIONS_ID, rules([{ action: "edit", resource: "*", effect: "deny" }]));
   const denied = await engineFile(config);
   expect(evaluate([...denied.permissions, ...denied.agents.legalwork?.permissions ?? []], OFFICE_MEMORY_PERMISSION)).toBe("deny");
+  // Every agent of the engine file, with a member's broad allow: none may approve an office record without a card (ask or deny).
+  await writeRuntimeOpencodeConfig(config, GLOBAL_TOOL_PERMISSIONS_ID, rules([{ action: "*", resource: "*", effect: "allow" }, { action: OFFICE_MEMORY_PERMISSION, resource: "*", effect: "allow" }]));
+  const every = await engineFile(config);
+  const agents = Object.entries(every.agents ?? {});
+  expect(agents.length).toBeGreaterThan(2);
+  for (const [name, agent] of agents) {
+    const effect = evaluate([...every.permissions, ...(agent as { permissions?: typeof every.permissions }).permissions ?? []], OFFICE_MEMORY_PERMISSION);
+    // "deny" (an agent without file changes) is fine; "allow" would sign the lawyer's name without a click.
+    expect({ name, allowed: effect === "allow" }).toEqual({ name, allowed: false });
+  }
   expect(officeMemoryRules([{ action: "*", resource: "*", effect: "deny" }])).toEqual([{ action: OFFICE_MEMORY_PERMISSION, resource: "*", effect: "deny" }]);
   expect(officeMemoryRules([{ action: "edit", resource: "Zmluvy/*", effect: "deny" }])).toEqual([{ action: OFFICE_MEMORY_PERMISSION, resource: "*", effect: "ask" }]);
 });
