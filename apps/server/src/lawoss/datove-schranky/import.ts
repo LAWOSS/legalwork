@@ -5,9 +5,10 @@
  * a `zprava.md` s metadátami; do `VSTUPY.md` pribudne riadok `pending` so zdrojom „datová schránka“. Originál
  * riadku je vždy `DS-<dmID>.zfo`: podľa neho sa opakovaný import spozná a vráti existujúce ID, aj keď advokát
  * súbor medzitým presunul (`moveInputOriginal` zachová meno). Priečinok `IN-00N` sa zakladá výlučne, takže import
- * nikdy nezapíše do priečinka, ktorý tu už bol (ani po páde predošlého behu).
+ * nikdy nezapíše do priečinka, ktorý tu už bol (ani po páde predošlého behu). Zlyhaný import svoj priečinok zmaže
+ * skôr, než naň odkáže riadok registra; ostane len po páde procesu a ďalší import ho preskočí.
  */
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { ApiError } from "../../errors.js";
 import { withFileWriteLock } from "../../file-write-lock.js";
@@ -129,12 +130,18 @@ export async function importMessage(input: {
     const before = await readRegister(registerPath);
     const inbox = await matterFolder(input.root, matter, matter.inbox);
     const { id, dir } = await claimInputFolder(inbox, nextInputId(before?.content ?? null));
-    await writeCreateOnly(join(dir, zfoName), zfo);
-    if (delivery) await writeCreateOnly(join(dir, deliveryName), delivery);
-    for (const file of attachments) await writeCreateOnly(join(dir, file.name), file.bytes);
-    await writeCreateOnly(join(dir, NOTE_FILE), note);
-    const row = inputRow(id, receivedStamp(input.now ?? new Date()), originalCell(`${matter.inbox}/${id}/${zfoName}`), DATA_BOX_INPUT_SOURCE);
-    await writeRegister(registerPath, appendInputRow(before?.content ?? null, row, basename(matter.dir)), before);
+    try {
+      await writeCreateOnly(join(dir, zfoName), zfo);
+      if (delivery) await writeCreateOnly(join(dir, deliveryName), delivery);
+      for (const file of attachments) await writeCreateOnly(join(dir, file.name), file.bytes);
+      await writeCreateOnly(join(dir, NOTE_FILE), note);
+      const row = inputRow(id, receivedStamp(input.now ?? new Date()), originalCell(`${matter.inbox}/${id}/${zfoName}`), DATA_BOX_INPUT_SOURCE);
+      await writeRegister(registerPath, appendInputRow(before?.content ?? null, row, basename(matter.dir)), before);
+    } catch (error) {
+      // This run created the folder exclusively and nothing refers to it yet, so it goes with the failure.
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      throw error;
+    }
     return {
       status: "imported", inputId: id, register: shownPath(matter, INPUT_REGISTER_FILE), folder: shownPath(matter, matter.inbox, id), messageId,
       files: [zfoName, ...(delivery ? [deliveryName] : []), ...attachments.map((file) => file.name), NOTE_FILE],

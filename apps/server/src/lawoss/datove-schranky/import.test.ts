@@ -1,6 +1,6 @@
 // LAWOSS: import datovej zprávy do prípadu. Syntetické ZFO, ISDS v pamäti.
 import { afterEach, expect, test } from "bun:test";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Actor } from "../../types.js";
 import { attachmentNames, importedInputId } from "./import.js";
@@ -99,6 +99,23 @@ test("an input folder that already exists is never written into", async () => {
   expect(result.json).toMatchObject({ status: "imported", inputId: "IN-002", folder: "Spisy/2026-001/00_K_zarazeni/IN-002" });
   expect(await readFile(join(leftover, "DS-TEST-9001.zfo"), "utf8")).toBe("cizí soubor");
   expect(await readdir(leftover)).toEqual(["DS-TEST-9001.zfo"]);
+});
+
+test("an import that fails before its register row is written leaves no input folder behind", async () => {
+  const h = await start();
+  const box = await connectedBox(h), spis = await matter(h);
+  const inbox = join(h.clientDir, spis, "00_K_zarazeni");
+  await mkdir(inbox, { recursive: true });
+  h.isds.messages.set("9001", messageZfo("9001", "Usnesení", [{ name: "a.pdf", content: "A" }]));
+  // The case folder cannot take VSTUPY.md, while the intake folder still takes the files.
+  await chmod(join(h.clientDir, spis), 0o555);
+  try {
+    await expect(h.call("POST", importPath(box, "9001"), { actor: COLLABORATOR, body: { spis } })).rejects.toThrow();
+  } finally {
+    await chmod(join(h.clientDir, spis), 0o755);
+  }
+  expect(await readdir(inbox)).toEqual([]);
+  expect((await h.call("POST", importPath(box, "9001"), { actor: COLLABORATOR, body: { spis } })).json).toMatchObject({ status: "imported", inputId: "IN-001" });
 });
 
 test("the working profile decides the intake folder; a case outside the client's folder is refused", async () => {
