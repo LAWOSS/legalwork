@@ -73,6 +73,8 @@ test('Windows ARM64 runtime and packaging install Bun without restoring a drive-
     const setup = job.steps.find(step => step.uses?.startsWith('oven-sh/setup-bun@'));
     assert.equal(setup.with['no-cache'], "${{ matrix.os == 'windows-11-arm' }}");
   }
+  const releaseSetup = workflow('release-macos-aarch64').jobs['publish-electron'].steps.find(step => step.uses?.startsWith('oven-sh/setup-bun@'));
+  assert.equal(releaseSetup.with['no-cache'], "${{ matrix.platform == 'windows-11-arm' }}");
 });
 
 test('Windows archive acceptance consumes its existing runtime and selects only Windows desktop jobs', () => {
