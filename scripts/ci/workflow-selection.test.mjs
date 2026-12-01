@@ -74,6 +74,35 @@ test('Linux Node SQLite gate requires the engine-gated server build', () => {
   assert.equal(step.if, "runner.os == 'Linux' && needs.changes.outputs.engine == 'true'");
 });
 
+test('unit steps that read apps/server/dist run only after a server build', () => {
+  const steps = main.jobs['unit-tests'].steps;
+  const step = name => steps.find(item => item.name === name);
+  const built = (scope, os) => [step('Build server and native plugins'), step('Build server for the macOS Node proxy cancellation gate')]
+    .some(item => condition(item.if, scope, { os }));
+  const readers = ['Verify private desktop engine authentication after server build',
+    'Verify native ISIR bootstrap, diagnostics and owned resources', 'Verify packaged server modules load',
+    'Verify native server SQLite under Node', 'Check packaged OpenCode plugins are self-contained'];
+  const scopes = [['.github/workflows/alpha-windows-x64.yml'], ['scripts/ci/change-scope.mjs'], ['apps/app/src/components/ui/button.tsx'],
+    ['apps/desktop/electron/main.ts'], ['apps/server/src/server.ts'], ['apps/app/src/react-app/domains/session/send.ts'], null];
+  for (const paths of scopes) {
+    const scope = changeScope(paths);
+    for (const os of ['Linux', 'macOS']) {
+      for (const name of readers) {
+        if (condition(step(name).if ?? 'true', scope, { os })) assert.ok(built(scope, os), `${name} on ${os} for ${paths} runs without apps/server/dist`);
+      }
+    }
+  }
+  // Engine and desktop changes keep the postbuild authentication and ISIR gates on both systems.
+  for (const paths of [['apps/desktop/electron/main.ts'], ['apps/server/src/server.ts'], ['apps/app/src/react-app/domains/session/send.ts']]) {
+    for (const os of ['Linux', 'macOS']) {
+      assert.equal(condition(step(readers[0]).if, changeScope(paths), { os }), true);
+      assert.equal(condition(step(readers[1]).if, changeScope(paths), { os }), true);
+    }
+  }
+  // A workflow-only push skips the Linux reader instead of failing on a missing bundle.
+  assert.equal(condition(step(readers[0]).if, changeScope(['.github/workflows/alpha-windows-x64.yml'])), false);
+});
+
 test('Windows ARM64 runtime and packaging install Bun without restoring a drive-specific cache', () => {
   const desktop = workflow('ci-desktop-packaging').jobs;
   const alphaWindows = workflow('alpha-windows-x64').jobs['publish-alpha-windows'];

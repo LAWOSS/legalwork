@@ -1,5 +1,14 @@
 # LAWOSS downstream patches
 
+## Linux unit-tests: kroky nad `apps/server/dist` len po builde servera (2026-12-01)
+
+Po #641 padol push `99e0aa593` (len CI súbory, `engine=false`) o krok ďalej: `Verify private desktop engine authentication after server build` nenašiel `apps/server/dist/embedded.js`. Rovnakú závislosť majú natívne ISIR testy (`bootstrap`, `provider` importujú `apps/server/dist`) a kontrola `check-packaged-server-imports.mjs`.
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/ci-tests.yml` | Overenie autentifikácie enginu a natívny ISIR: `needs.changes.outputs.engine == 'true' \|\| runner.os == 'macOS'` (macOS server buildne vždy). Načítanie modulov zabaleného servera: `runner.os == 'Linux' && needs.changes.outputs.engine == 'true'`. Zmeny servera, desktopu a enginu majú `engine=true`, pokrytie ostáva. |
+| `scripts/ci/workflow-selection.test.mjs` | Každý krok `unit-tests`, ktorý číta `apps/server/dist`, beží pre vzorové rozsahy zmien len vtedy, keď v tom istom OS beží build servera; zmeny enginu a desktopu ho spúšťajú na Linuxe aj macOS. |
+
 ## Release App: Bun no-cache na Windows ARM64 (2026-12-01)
 
 Súbor `.github/workflows/release-macos-aarch64.yml` je multiplatformový **Release App** (nie len macOS): matica `publish-electron` zahŕňa aj `windows-11-arm`. Rovnaká chyba ako alfa `46650639036` — setup-bun obnoví cache na `D:` a hľadá `bun.exe` pod `C:\Users\runneradmin\.bun`.
