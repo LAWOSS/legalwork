@@ -2,6 +2,7 @@ import { Blocks, Bot, ChevronRight, Plug, Terminal } from "lucide-react";
 import type { SkillCard } from "@/app/types";
 import type { ImportedPlugin, ImportedPluginFile } from "@/app/lib/extension-imports";
 import { t } from "@/i18n";
+import { connectorTitle } from "@/lawoss/domains/marketplace/mcp-servers";
 import { pluginImportConnectorName, pluginImportSkillName } from "./plugin-import-presentation";
 import { ConnectorStatus } from "./connector-status";
 import { useIntegrationLibraryLayout } from "./integration-library";
@@ -25,7 +26,8 @@ export function pluginFileInstalledName(file: ImportedPluginFile): string {
 }
 
 export function pluginComponentLabel(file: ImportedPluginFile): string {
-  return file.objectType === "mcp" ? pluginImportConnectorName(pluginFileInstalledName(file)) : pluginImportSkillName({ name: file.title, path: file.path });
+  if (file.objectType === "mcp") { const name = pluginFileInstalledName(file); return connectorTitle(name) ?? pluginImportConnectorName(name); }
+  return pluginImportSkillName({ name: file.title, path: file.path });
 }
 
 export function ImportedPackageContents(props: { plugin: ImportedPlugin; skills?: readonly SkillCard[]; query?: string; onOpen?: (file: ImportedPluginFile) => void; busy?: boolean }) {

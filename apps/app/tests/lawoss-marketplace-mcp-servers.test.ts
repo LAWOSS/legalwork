@@ -1,6 +1,7 @@
 // LAWOSS (test inštalácie 3. 11. 2026): konektory doplnkov z LAWOSS Marketplace podľa mena MCP servera.
 import { describe, expect, test } from "bun:test";
 import { MARKETPLACE_SNAPSHOT } from "../src/lawoss/domains/marketplace/catalog";
+import { pluginComponentLabel } from "../src/react-app/domains/settings/pages/plugin-package-contents";
 import { connectorTitle, externalConnectorTitle, MARKETPLACE_MCP_SERVERS, marketplaceConnector, marketplaceToolConnector } from "../src/lawoss/domains/marketplace/mcp-servers";
 
 describe("MCP servery doplnkov z LAWOSS Marketplace", () => {
@@ -35,5 +36,8 @@ describe("MCP servery doplnkov z LAWOSS Marketplace", () => {
     for (const name of ["moj-slv", "zdroje-slv-1a2b3c4d-plugin-global-moj-slv-0f1e2d", "zdroje-slv-1a2b3c4d-plugin-global-slv-xyz", "toString"]) expect(connectorTitle(name, "sk")).toBeNull();
     expect(marketplaceToolConnector("zdroje-slv-1a2b3c4d-plugin-global-slv-0f1e2d_search_decisions", "sk")).toEqual({ server: "zdroje-slv-1a2b3c4d-plugin-global-slv-0f1e2d", plugin: null, title: "Salvia (SLV)" });
     expect(marketplaceToolConnector("zdroje-slv-1a2b3c4d-plugin-global-other-0f1e2d_search", "sk")).toBeNull();
+    const file = (name: string) => ({ configObjectId: "c", versionId: null, objectType: "mcp", title: name, path: `opencode.jsonc#mcp.${name}`, updatedAt: null });
+    expect(pluginComponentLabel(file("zdroje-slv-1a2b3c4d-plugin-global-slv-0f1e2d"))).toBe("Salvia (SLV)");
+    expect(pluginComponentLabel(file("zdroje-slv-1a2b3c4d-plugin-global-moj-server-0f1e2d"))).toBe("Moj Server");
   });
 });
