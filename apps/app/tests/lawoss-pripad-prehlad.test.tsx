@@ -140,7 +140,8 @@ describe("priebeh, lehoty a úlohy, čo vieme, strany", () => {
     const listed = listedOf([cockpit.deadlines.confirmed[0]!, ...cockpit.deadlines.candidates.filter((d) => d.recordId !== "W")]);
     const { rows, more } = matterRows(cockpit, listed, NOW, 5);
     expect(rows.map((r) => r.kind === "deadline" ? `${r.deadline.recordId}:${r.origin}` : `${r.task.id}${r.time ? `@${r.time}` : ""}`)).toEqual(["X:recorded", "T2", "I:instruction", "W:candidate", "T1@10:00"]);
-    expect(more).toBe(1);
+    // T3 (mimo okna) nemá riadok; T4 bez termínu je za datovanými, preto v „+N“.
+    expect(more).toBe(2);
     expect(rows[0]).toMatchObject({ daysLeft: null, tone: "red" });
     expect(rows.find((r) => r.kind === "deadline" && r.deadline.recordId === "I")).toMatchObject({ anchor: deadlineAnchor("I", addDays(NOW, 2)) });
     expect(deadlineOrigin({ basis: "instruction" }, true)).toBe("instruction");
@@ -203,6 +204,20 @@ describe("stránka prípadu: prehľad hore, zachované pravidlá", () => {
     expect(pills).toContain('aria-label="Copy case number: 12Cb/45/2026"');
     expect(pills).toContain("MS Košice");
     expect(pills).toContain("against: Partner 001, s. r. o.");
+  });
+
+  test("hlavička: „against“ len pri konaní; vec bez súdu a bez pohľadu konania má „other party“", () => {
+    const { court: _court, ...noCourt } = matter;
+    const pills = (out: string) => out.slice(out.indexOf("lw-pripad-pills"), out.indexOf("</header>"));
+    const corporate = pills(page({ matter: { ...noCourt, matterKind: "advisory" } }));
+    expect(corporate).toContain("other party: Partner 001, s. r. o.");
+    expect(corporate).not.toContain("against:");
+    // So súdom, ale len s korporátnym pohľadom (registrový súd): stále „other party“, zhodne s kartou klienta.
+    const blocks = (family: "corporate" | "procedural"): MatterViews => ({ families: [family], reasons: [], override: false, areas: [], strip: [], base: { family: "base", sections: [] }, blocks: [{ family, sections: [] }], conflicts: [], deadlinesRecorded: true });
+    const registry = pills(page({ views: blocks("corporate") }));
+    expect(registry).toContain("other party: Partner 001, s. r. o.");
+    expect(registry).not.toContain("against:");
+    expect(pills(page({ matter: noCourt, views: blocks("procedural") }))).toContain("against: Partner 001, s. r. o.");
   });
 
   test("poradie: dlaždice, os, stĺpce a rozhovory nad záložkami a evidenciou; pole chatu na konci", () => {

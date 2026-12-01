@@ -1,5 +1,13 @@
 # LAWOSS downstream patches
 
+## Hárok XLSX s prefixom menného priestoru (2026-11-30)
+
+Živý test 30. 11. 2026: `Tabulka vypocet.xlsx` zo syntetickej sady (zapísaná cez openpyxl/lxml ako `<ns0:row>`, `<ns0:c>`, `<ns0:v>`) sa prečítala bez buniek, lebo výťah hľadal len `<row>`, `<c>`, `<v>` a `<si>` bez prefixu.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/corpus/extract.ts`, `apps/server/src/corpus/extract.test.ts` | `officeText` pre `.xlsx` prijme voliteľný prefix menného priestoru pri `si`, `row`, `c` a `v` a prázdnu bunku `<c …/>`, ktorá predtým zhltla nasledujúcu bunku. Limity 16 MiB rozbalených dát a 64 MiB súboru sa nemenia. Dátumy ostávajú poradovými číslami Excelu ako doteraz. |
+
 ## Hlásenie chyby priamo z appky (2026-11-27)
 
 Podľa návrhu „Systém verejnej alfy LAWOSS“ (MČ, 27. 11. 2026, časť 2) **Nahlásiť chybu alebo nápad** otvorí okno v appke namiesto webu. Okno má typ, závažnosť, popis, čo sa stalo, ako často, nepovinnú snímku okna, zaškrtnutú diagnostiku s náhľadom, upozornenie na údaje klientov a nepovinný kontakt. Odosiela hlavný proces na `POST https://lawoss.app/api/alfa/hlasenie` (multipart podľa tabuľky „Spoločné rozhranie“, `source=app`). Adresu pre lokálny test mení `LAWOSS_ALPHA_REPORT_URL` (len https alebo http na tomto počítači).
@@ -2775,4 +2783,5 @@ The regression in `scripts/ci/engine-reuse-workflow.test.mjs` checks the opt-in 
 | `apps/server/src/lawoss/{register-case.ts,file-operations.ts,folder-intake.ts}`, `packages/types/src/folder-intake.ts`, `apps/app/src/lawoss/lite/{client-folder-panel.tsx,intake-ai.tsx,intake-copy.ts}` | Prípad pomenovaný ako svoj priečinok dostane kartu pri dokumentoch (nie v novom `Spisy/spis-…`), s právnym poriadkom a jazykom z nastavenia praxe. Prečítaný priečinok nezneplatní cudzí pracovný priestor ani poradie zoznamu; panel pri zmene načíta aktuálny beh a skúsi raz. Pomocné súbory LAWOSS sú v zozname označené `helper` a nepočítajú sa medzi dokumenty. |
 | `apps/server/src/opencode-plugins/lawoss-memory-tools.ts`, `lawoss/okf/cockpit.ts` | Stále pokyny agenta uvádzajú povinné polia záznamu a typy, z ktorých sa skladá stránka prípadu. Strany uvedené menom v zázname spisu sa na stránke ukážu. |
 | `apps/app/src/react-app/domains/connections/provider-auth/{provider-auth-modal.tsx,store.ts}`, `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` (`providers.claude_oauth_rejected`), `apps/server/src/opencode-plugins/lawoss-anthropic-auth.ts` | Odmietnuté prihlásenie predplatným Claude ukáže zrozumiteľnú radu namiesto surovej chyby, odoslanie kódu nekončí neošetrenou výnimkou, mŕtvy pokus sa zahodí a dôvod odmietnutia (stav, `retry-after`, skrátené telo) ide do logu enginu. |
-
+| `apps/app/src/react-app/domains/workspace/project-home.tsx`, `apps/app/src/lawoss/lite/{client-identity.ts,client-identity-view.tsx,client-dashboard.tsx,client-overview.tsx,client-cards.ts,client-folder-panel.tsx,quick-actions.ts,pages/matter-page.tsx,pages/client-dashboard.css}`, `apps/app/src/lawoss/okf/read-model.ts`, texty v `apps/app/src/lawoss/i18n/shell.ts` | Prehľad klienta v bežnom režime: polia projektu upstreamu (opisujú prípad, značka `data-lawoss-project-metadata`) skryje CSS len vtedy, keď prehľad ukáže údaje z karty klienta s ručným doplnením a overením v registri cez chat. Priečinok klienta je jeden riadok (`compact`), kým netreba nič skontrolovať. Karta prípadu berie riadky z rodiny pohľadu (konanie, korporátna agenda, duševné vlastníctvo) a nepredpokladá spor; prázdny prípad ponúkne „Spracovať prípad“. `{props.extra}` ostáva pred mriežkou úloh. |
+| `apps/app/src/react-app/domains/connections/provider-auth/provider-auth-modal.tsx`, `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` (`providers.code_copied`, `providers.authorization_code_required`, `providers.paste_code_here`), nový `apps/app/src/lawoss/providers/oauth-instructions.ts` | Pokyn poskytovateľa, ktorý je vetou (napríklad „Complete authorization in your browser…“), sa pri čakaní na prihlásenie neukáže ako kód na kopírovanie; čakanie opisujú preložené texty dialógu. Známa výzva „Paste the authorization code here:“, chyba prázdneho kódu, „Copy/Copied“ a „Verifying...“ sú preložené. |

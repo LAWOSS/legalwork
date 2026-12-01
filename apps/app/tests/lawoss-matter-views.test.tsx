@@ -124,7 +124,7 @@ describe("prehľad prípadu podľa typu práce", () => {
     const views = buildMatterViews(plain, TODAY);
     expect(views.families).toEqual([]);
     const out = html(<MatterViewsPanel views={views} locale="en" edit={{ cardFile: "Klienti/C009/Spisy/M100/matter.md", load: async () => "", save: async () => {} }} />);
-    expect(out).toContain("Type of work not recognized from the files; showing the basics.");
+    expect(out).toContain("The kind of case could not be determined yet; showing the basic details.");
     expect(out).toContain(">Change</button>");
     expect(visible(out)).toContain("Relevant dates");
   });
@@ -133,7 +133,7 @@ describe("prehľad prípadu podľa typu práce", () => {
     const overview = buildOverview([M066], TODAY).matters[0]!;
     const out = html(<LiteMatterView matter={overview} cockpit={null} busy={null} error={null} onAction={() => {}} views={buildMatterViews(M066, TODAY)} />);
     expect(out).toContain('data-lawoss-views="procedural ip"');
-    expect(out).toMatch(/<details class="lw-matter-register" data-lawoss-register=""><summary>Detailed register<\/summary>/);
+    expect(out).toMatch(/<details class="lw-matter-register" data-lawoss-register=""><summary>All case details<\/summary>/);
     expect(out.indexOf("data-lawoss-views")).toBeLessThan(out.indexOf("lw-matter-grid"));
     // Bez prehľadu ostáva register otvorený ako doteraz.
     expect(html(<LiteMatterView matter={overview} cockpit={null} busy={null} error={null} onAction={() => {}} />)).not.toContain("data-lawoss-register");

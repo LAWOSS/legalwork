@@ -6,7 +6,7 @@
  * dlhé vysvetlenie o ochrane údajov (`AiGuidance`) je v rozbaľovacích Podrobnostiach.
  */
 import type { ReactNode } from "react";
-import { Bot, CircleAlert, CircleCheck, Cloud, FileText, Loader2, Plug, ShieldCheck, ShieldOff } from "lucide-react";
+import { Bot, CircleAlert, CircleCheck, CircleMinus, Cloud, FileText, Loader2, Plug, ShieldCheck, ShieldOff } from "lucide-react";
 import type { Language } from "@/i18n";
 import type { ModelRef } from "@/app/types";
 import { AiGuidance } from "../../ai/guidance";
@@ -27,10 +27,13 @@ const STATE_TEXT: Record<AiModelView["state"], WizardTextKey> = {
 };
 
 export const modelTone = (state: AiModelView["state"]): StatusTone =>
-  state === "ready" ? "ok" : state === "checking" ? "checking" : state === "no-model" || state === "no-workspace" ? "missing" : "warn";
+  state === "ready" ? "ok" : state === "checking" ? "checking" : state === "no-model" || state === "no-workspace" ? "off" : "warn";
 
-/** Karta „Zatiaľ žiadny poskytovateľ“: pri neoverenom pripojení „Pozor“, nie „Chýba“ (N-A5-8). */
-const providerTone = (state: AiModelView["state"]): StatusTone => state === "checking" ? "checking" : state === "unreachable" ? "warn" : "missing";
+/**
+ * Karta „Zatiaľ žiadny poskytovateľ“: pri neoverenom pripojení „Pozor“ (N-A5-8), inak „Nepripojené“.
+ * Bez poskytovateľa je to stav, nie chyba, preto nie červené „Chýba“ (živý test 30. 11.).
+ */
+const providerTone = (state: AiModelView["state"]): StatusTone => state === "checking" ? "checking" : state === "unreachable" ? "warn" : "off";
 
 /** Stavy, v ktorých má výber modelu zmysel: pripojený poskytovateľ s modelom alebo bez neho. */
 const PICKABLE: ReadonlySet<AiModelView["state"]> = new Set(["ready", "pick-model", "unavailable"]);
@@ -57,7 +60,7 @@ function ModelPicker({ text, model, busy, onSelect }: { text: WizardText; model:
 }
 
 const toneIcon = (tone: StatusTone): ReactNode =>
-  tone === "ok" ? <CircleCheck className="size-3.5" /> : tone === "checking" ? <Loader2 className="size-3.5 animate-spin" /> : <CircleAlert className="size-3.5" />;
+  tone === "ok" ? <CircleCheck className="size-3.5" /> : tone === "checking" ? <Loader2 className="size-3.5 animate-spin" /> : tone === "off" ? <CircleMinus className="size-3.5" /> : <CircleAlert className="size-3.5" />;
 
 export function AssistantStepView({ text, locale, model, boundariesOn, busy, nav, onOpenAiSettings, onContinue, onSelectModel }: {
   text: WizardText;
@@ -104,8 +107,8 @@ export function AssistantStepView({ text, locale, model, boundariesOn, busy, nav
           )) : (
             <li className="lw-wiz-provider" data-connected="false">
               <Plug className="size-5" aria-hidden />
-              {/* N-A5-8: pri neoverenom pripojení stav poskytovateľa nepoznáme, „Nepripojené“ by bolo nepravdivé. */}
-              <span className="min-w-0 flex-1"><strong>{text("aiNoProvider")}</strong><small>{text(model.state === "unreachable" ? "aiStateUnreachable" : "aiNotConnected")}</small></span>
+              {/* N-A5-8: pri neoverenom pripojení stav poskytovateľa nepoznáme, „Nepripojené“ by bolo nepravdivé; inak to povie odznak. */}
+              <span className="min-w-0 flex-1"><strong>{text("aiNoProvider")}</strong>{model.state === "unreachable" ? <small>{text("aiStateUnreachable")}</small> : null}</span>
               <StatusBadge text={text} tone={providerTone(model.state)} icon={toneIcon(providerTone(model.state))} />
             </li>
           )}

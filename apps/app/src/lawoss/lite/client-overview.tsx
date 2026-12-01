@@ -15,7 +15,9 @@ import { cn } from "@/lib/utils";
 import type { MatterOverview, UpcomingDeadline } from "../../../../../lawoss/okf/read";
 import { buildMatterViews, deadlineCoverage } from "../../../../../lawoss/okf/views";
 import { familyNames } from "./matter-views";
-import { canActOnSource, dayClass, formatDay, today } from "../okf/read-model";
+import { canActOnSource, dayClass, formatDay, locateInScope, today } from "../okf/read-model";
+import { clientIdentity } from "./client-identity";
+import { ClientIdentityView } from "./client-identity-view";
 import { deadlineText, urgencyOf } from "../okf/view-rules";
 import { clientDeadlines, clientGroupDirectory, overviewFolder, overviewOwners, ownerOfFolder } from "./client-projects";
 import { useClientNavData, usePublishedClientNav, type PublishedClientNav } from "./client-nav";
@@ -26,7 +28,7 @@ import { appTodayTasks, buildToday, type TodayModel } from "./today-model";
 import { appTaskClient, useAppTasks } from "./app-tasks";
 import { agendaEvents, type AgendaEvent } from "./agenda-model";
 import { CandidatesPanel, ModeSwitch, MonthCalendar, type ViewMode } from "./agenda-views";
-import { CARDS_SHOWN, caseCards, cardStatus, clientTerm, inputCounts, type CardStatus, type CardTerm, type InputCounts } from "./client-cards";
+import { CARDS_SHOWN, caseCards, caseEvents, cardDetails, cardStatus, clientTerm, inputCounts, type CardStatus, type CardTerm, type InputCounts } from "./client-cards";
 import { DeadlineStrip, liteText } from "./pages/today-page";
 import { useMinuteTick } from "./live";
 import { useUiMode, type UiMode } from "./ui-mode";
@@ -92,14 +94,18 @@ export function ClientOverviewFrom({ nav, workspaceId, mode }: { nav: PublishedC
     const foreignFolders = (data.foreignClientFolders ?? []).filter((path) => ownFolder(path.split("/").slice(0, -1).join("/")))
       .map((path) => path.slice(path.lastIndexOf("/") + 1));
     // Typ práce aj fáza a ďalší krok z tých istých súborov ako detail prípadu (views.ts).
-    const views = ownInputs.map((input) => [input.path, buildMatterViews(input, todayIso)] as const);
+    const views = ownInputs.map((input) => [input.path, buildMatterViews(input, todayIso), input] as const);
     const kinds = Object.fromEntries(views.map(([path, view]) => [path, familyNames(view.families, locale)]).filter(([, names]) => names));
-    const statuses = Object.fromEntries(views.map(([path, view]) => [path, cardStatus(view)]));
+    // Os udalostí karty len z vlastných záznamov prípadu (`caseEvents`).
+    const statuses = Object.fromEntries(views.map(([, view, input]) => {
+      const events = caseEvents(input);
+      return [input.path, { ...cardStatus(view), ...cardDetails(view), ...(events.length ? { events } : {}) }];
+    }));
     // Len vlastní klienti: `own` nesie všetkých klientov prehľadu, Domov nemá rátať priečinky na nezaradené iných.
     const source = { ...own, inputs: ownInputs, clients: ownClients };
     // N-A5-4: úlohy z „Nová úloha“ tohto klienta (projekt = jeho priečinok) aj na jeho osi a v mesiaci.
     const appTasks = appTodayTasks(rawAppTasks.filter((task) => task.projectId === workspaceId), appTaskClient(nav.connection?.workspaces ?? [], scope, data.clients ?? []));
-    return { foreignFolders, own, ownInputs, kinds, statuses, events: agendaEvents(source, appTasks), todayModel: buildToday(source, todayIso, undefined, appTasks), inputs: inputCounts(ownInputs, own.matters.map((m) => m.path), ownClients), intakeFailed, folderMissing };
+    return { foreignFolders, own, ownInputs, ownClients, kinds, statuses, events: agendaEvents(source, appTasks), todayModel: buildToday(source, todayIso, undefined, appTasks), inputs: inputCounts(ownInputs, own.matters.map((m) => m.path), ownClients), intakeFailed, folderMissing };
   }, [allowed, scope, data, model, nav.connection, nav.groups, workspaceId, todayIso, locale, rawAppTasks]);
   // #494: priečinok tohto klienta chýba: nad prehľadom (vstupy „nenačítané“) tá istá karta ako na ostatných stránkach
   // („Nájsť presunutý priečinok“, N-A7-1); ostatní klienti ju nedostanú.
@@ -107,7 +113,13 @@ export function ClientOverviewFrom({ nav, workspaceId, mode }: { nav: PublishedC
   const missing = unavailable.has(workspaceId) ? nav.connection?.workspaces.find((w) => w.id === workspaceId) : undefined;
   const missingCard = nav.connection && missing ? <MissingFolder connection={nav.connection} missing={missing} unavailable={unavailable} /> : null;
   if (!scope || !data || !derived) return missingCard;
-  const { own, ownInputs, kinds, statuses, events, todayModel, inputs, intakeFailed, folderMissing, foreignFolders } = derived;
+  const { own, ownInputs, ownClients, kinds, statuses, events, todayModel, inputs, intakeFailed, folderMissing, foreignFolders } = derived;
+  // Detaily klienta z jeho karty: klient tohto priečinka je ten s najkratšou cestou (vnorení klienti patria sebe).
+  const rootClient = [...ownClients].sort((a, b) => a.path.length - b.path.length)[0];
+  const cardAt = rootClient?.card ? locateInScope(scope, rootClient.card.path) : null;
+  const identity = lite && rootClient?.card ? <ClientIdentityView name={rootClient.title ?? nav.connection?.workspaces.find((w) => w.id === workspaceId)?.name ?? ""}
+    identity={clientIdentity(rootClient.card.fields)} card={cardAt ? { workspaceId: cardAt.workspace.id, path: cardAt.path } : null} client={nav.connection?.client ?? null}
+    workspaceId={workspaceId} text={liteText(locale)} formatDay={(iso) => formatDay(iso, locale)} /> : null;
   const clientRoot = nav.connection?.workspaces.find((w) => w.id === workspaceId)?.path ?? "";
   // Iní klienti: registrovaní klienti panela a priečinky klientov z prehľadu praxe (únik medzi klientmi).
   const otherClients = otherClientFolders(clientRoot, (nav.connection?.workspaces ?? []).filter((w) => model.clients.has(w.id)),
@@ -117,7 +129,7 @@ export function ClientOverviewFrom({ nav, workspaceId, mode }: { nav: PublishedC
   const shared = { workspaceId, locale, todayIso, matters: own.matters, deadlines: [...own.overdue, ...own.upcomingDeadlines],
     partial: data.coverage.status !== "complete" || !appTasksComplete, deadlineEvidence: deadlineCoverage(ownInputs), readFailed: !canActOnSource(data, workspaceId),
     kinds, statuses, inputs, inputsFailed: intakeFailed || (inputs === null && folderMissing), events, today: todayModel, foreignFolders };
-  if (lite) return <>{missingCard}<ClientDashboardView {...shared} pending={appTasksLoading} chats={nav.chats?.[workspaceId]} folders={folders} chat={model.practiceRootId !== workspaceId} /></>;
+  if (lite) return <>{missingCard}<ClientDashboardView {...shared} pending={appTasksLoading} chats={nav.chats?.[workspaceId]} folders={folders} chat={model.practiceRootId !== workspaceId} identity={identity} /></>;
   return <div className="space-y-4">
     {missingCard}
     <ClientOverviewView {...shared} soon={own.totals.deadlinesWithin7Days} />

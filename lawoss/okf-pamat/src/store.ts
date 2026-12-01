@@ -11,7 +11,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { parseRecord, parseFrontmatter, recordRevision, serializeRecord, type OkfRecord } from "./record.ts";
+import { parseRecord, parseFrontmatter, recordRevision, serializeRecord, type FmValue, type OkfRecord } from "./record.ts";
 import { renderStatus, retrofitStatus, type LinkResolver, type BlockName } from "./render.ts";
 import { validateStore } from "./validate.ts";
 import { authorize, assertHasSource, type Approval, type WriteDiff } from "./write.ts";
@@ -42,6 +42,12 @@ export const MEMORY_DIR = "memory";
 
 /** Karty veci, z ktorých sa dá prečítať jurisdikcia prázdneho spisu. */
 const MATTER_CARDS = ["matter.md", "spis.md", "project.md", "projekt.md"];
+/**
+ * Karta klienta. `client.md` je kanonická; `klient.md` sa uznáva dovtedy,
+ * kým nedobehne migrácia existujúcich spisov — dovtedy by inak prestali
+ * fungovať priečinky založené skriptami `novy-spis`.
+ */
+const CLIENT_CARDS = ["client.md", "klient.md"];
 
 /** Je `dir` spis: má kartu veci ako bežný súbor (nie symbolický odkaz)? */
 export function hasMatterCard(dir: string): boolean {
@@ -65,25 +71,87 @@ export function jurisdictionFromCard(dir: string): Jurisdiction | undefined {
   return undefined;
 }
 
-/** UI language is persisted at creation; changing the UI later does not rewrite a matter. */
-export function documentLanguageFromCard(dir: string): DocumentLanguage | undefined {
-  for (const name of [...MATTER_CARDS, "client.md", "klient.md"]) {
-    const path = join(dir, name);
-    if (!existsSync(path)) continue;
-    // Karta z Windows môže mať BOM alebo UTF-16; bez dekódovania sa hlavička nenájde.
-    const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(readTextFile(path))?.[1];
+/** Frontmatter of a card; `readTextFile` refuses a link or a non-regular file. */
+function cardHeader(path: string): string | undefined {
+  if (!existsSync(path)) return undefined;
+  // Karta z Windows môže mať BOM alebo UTF-16; bez dekódovania sa hlavička nenájde.
+  return /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(readTextFile(path))?.[1];
+}
+
+/** One top-level scalar of a card. Cards may contain multiline YAML the strict record parser rejects. */
+function cardField(header: string, field: string, name: string): FmValue | undefined {
+  const lines = header.split(/\r?\n/).filter(line => new RegExp(`^${field}[ \\t]*:`).test(line));
+  if (lines.length > 1) throw new Error(`Duplicate ${field === "language" ? "document language" : field} in ${name}.`);
+  const line = lines[0];
+  return line === undefined ? undefined : parseFrontmatter(line).get(field);
+}
+
+function languageFromCards(dir: string, names: readonly string[]): DocumentLanguage | undefined {
+  for (const name of names) {
+    const header = cardHeader(join(dir, name));
     if (!header) continue;
-    // Cards may contain valid multiline YAML or custom nested fields unsupported by
-    // the intentionally strict memory-record parser. Inspect only our top-level scalar.
-    const languageLines = header.split(/\r?\n/).filter(line => /^language[ \t]*:/.test(line));
-    if (languageLines.length > 1) throw new Error(`Duplicate document language in ${name}.`);
-    const languageLine = languageLines[0];
-    if (languageLine === undefined) continue;
-    const value = parseFrontmatter(languageLine).get("language");
+    const value = cardField(header, "language", name);
+    if (value === undefined) continue;
     if (!isDocumentLanguage(value)) throw new Error(`Unsupported document language in ${name}; use cs, sk or en.`);
     return value;
   }
   return undefined;
+}
+
+/**
+ * Koľko úrovní nad spisom sa hľadá karta klienta: `Klient/Spisy/<spis>` sú dve,
+ * pomenovaný priečinok veci priamo pod klientom jedna.
+ */
+const CLIENT_CARD_LEVELS = 3;
+
+/**
+ * Karta klienta, ku ktorej spis patrí: najprv vlastná (priečinok je sám klient), potom rovnaké
+ * hľadanie ako `findClientDir`, ohraničené na CLIENT_CARD_LEVELS. Ide sa po lexikálnych rodičoch
+ * a karta sa číta cez `readTextFile`, ktorý symbolický odkaz ani iný než bežný súbor neotvorí.
+ */
+function clientCardHeader(dir: string): { header: string; name: string } | undefined {
+  const own = CLIENT_CARDS.map((name) => ({ dir, name }));
+  let clientDir: string | undefined;
+  try { clientDir = findClientDir(dir, CLIENT_CARD_LEVELS); }
+  catch (error) { if (!(error instanceof ConfigReadError)) throw error; }
+  const above = clientDir ? CLIENT_CARDS.map((name) => ({ dir: clientDir, name })) : [];
+  for (const card of [...own, ...above]) {
+    const header = cardHeader(join(card.dir, card.name));
+    if (header) return { header, name: card.name };
+  }
+  return undefined;
+}
+
+/**
+ * Jurisdikcia z karty klienta pre spis, ktorého karta ju nemá (staršie buildy zapisovali kartu
+ * len s `type`, `registration_id`, `title`, `source`). Pole `jurisdiction`, inak `country` SK/CZ.
+ */
+export function jurisdictionFromClientCard(dir: string): Jurisdiction | undefined {
+  const card = clientCardHeader(dir);
+  if (!card) return undefined;
+  const code = (field: string): string | undefined => {
+    const value = cardField(card.header, field, card.name);
+    return typeof value === "string" ? value.trim().toLowerCase() : undefined;
+  };
+  const explicit = code("jurisdiction");
+  if (explicit === "cz" || explicit === "sk") return explicit;
+  const country = code("country");
+  return country === "cz" || country === "sk" ? country : undefined;
+}
+
+/**
+ * UI language is persisted at creation; changing the UI later does not rewrite a matter.
+ * A card without `language` falls back to its client's card before the jurisdiction default.
+ */
+export function documentLanguageFromCard(dir: string): DocumentLanguage | undefined {
+  const own = languageFromCards(dir, [...MATTER_CARDS, ...CLIENT_CARDS]);
+  if (own) return own;
+  const card = clientCardHeader(dir);
+  if (!card) return undefined;
+  const value = cardField(card.header, "language", card.name);
+  if (value === undefined) return undefined;
+  if (!isDocumentLanguage(value)) throw new Error(`Unsupported document language in ${card.name}; use cs, sk or en.`);
+  return value;
 }
 
 /** Súbor, ktorý sa nepodarilo prečítať. Jeden zlý súbor nesmie skryť zvyšok spisu. */
@@ -178,11 +246,12 @@ export function readStore(dir: string): Store {
     }
   }
   // Jurisdikcia slúži už len na lokalizáciu výstupu. Berie sa zo záznamov;
-  // prázdny spis ju má na karte veci, inak sa predpokladá česká.
+  // prázdny spis ju má na karte veci, staršia karta bez nej ju preberá z karty
+  // klienta, až potom sa predpokladá česká.
   let j: Jurisdiction | undefined = records[0]?.jurisdiction;
   if (!j) {
     try {
-      j = jurisdictionFromCard(dir);
+      j = jurisdictionFromCard(dir) ?? jurisdictionFromClientCard(dir);
     } catch (error) {
       problems.push({ file: dir, message: error instanceof Error ? error.message : String(error) });
     }
@@ -733,12 +802,6 @@ export interface Scope {
   readonly problems: StoreProblem[];
 }
 
-/**
- * Karta klienta. `client.md` je kanonická; `klient.md` sa uznáva dovtedy,
- * kým nedobehne migrácia existujúcich spisov — dovtedy by inak prestali
- * fungovať priečinky založené skriptami `novy-spis`.
- */
-const CLIENT_CARDS = ["client.md", "klient.md"];
 const SUBJECT_CARDS = ["subject.md"];
 
 /** Finds the nearest subject below the same client, never crossing a client boundary. */

@@ -13,7 +13,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import {
   readStore, readScope, fileFor, type ScopeOptions, syncProjections, ProjectionWriteError, retrofitStatusFile, ensureBrain, applyRecordWrite, standingApproval,
   findOfficeDir, OFFICE_DIR,
-  jurisdictionFromCard, documentLanguageFromCard, MEMORY_DIR, statusLinkResolver, findClientDir, STATUS_FILE,
+  jurisdictionFromCard, jurisdictionFromClientCard, documentLanguageFromCard, MEMORY_DIR, statusLinkResolver, findClientDir, STATUS_FILE,
 } from "./store.ts";
 import { parseRecord, serializeRecord, recordRevision, type OkfRecord } from "./record.ts";
 import { planWrite, assertHasSource, type Approval, type WriteDiff } from "./write.ts";
@@ -545,20 +545,23 @@ export function runCli(argv: readonly string[], options: ScopeOptions = {}): Cli
     case "init": {
       // Jurisdikcia ide z karty veci; prepínač ju iba prebíja. Default zo
       // switcha bol v SK spisoch častý omyl (N8).
+      // Staršia karta veci bez jurisdikcie ju preberá z karty klienta, rovnako ako readStore.
       const zKarty = jurisdictionFromCard(dir);
       let language: DocumentLanguage | undefined;
-      try { language = documentLanguageFromCard(dir); }
-      catch (error) { return { code: 2, out: error instanceof Error ? error.message : String(error) }; }
-      const jurisdiction: Jurisdiction = rest.includes("--sk")
-        ? "sk"
-        : rest.includes("--cz")
-          ? "cz"
-          : (zKarty ?? "cz");
-      const zdroj = rest.includes("--sk") || rest.includes("--cz")
+      let zKlienta: Jurisdiction | undefined;
+      try {
+        language = documentLanguageFromCard(dir);
+        zKlienta = zKarty ? undefined : jurisdictionFromClientCard(dir);
+      } catch (error) { return { code: 2, out: error instanceof Error ? error.message : String(error) }; }
+      const prepinac: Jurisdiction | undefined = rest.includes("--sk") ? "sk" : rest.includes("--cz") ? "cz" : undefined;
+      const jurisdiction: Jurisdiction = prepinac ?? zKarty ?? zKlienta ?? "cz";
+      const zdroj = prepinac
         ? "prepínač"
         : zKarty
           ? "karta veci"
-          : "predvolené";
+          : zKlienta
+            ? "karta klienta"
+            : "predvolené";
       // Tichý default „cz" bol v SK spisoch častý omyl a české a slovenské
       // právo sa modeluje zvlášť. Bez výslovnej jurisdikcie sa spis nezakladá.
       if (zdroj === "predvolené") {
