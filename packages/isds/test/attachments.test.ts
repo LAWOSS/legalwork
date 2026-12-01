@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { dedupeNames } from "../src/attachments.js";
 import { ATTACHMENT_FORMATS, attachmentFormat, safeAttachmentName } from "../src/index.js";
 
 describe("attachment allow-list", () => {
@@ -54,6 +55,18 @@ describe("safeAttachmentName", () => {
     const result = safeAttachmentName(`${"a".repeat(1000)}.pdf`);
     expect(result.length).toBeLessThanOrEqual(255);
     expect(result.endsWith(".pdf")).toBe(true);
+  });
+
+  test("bounds names by UTF-8 bytes so a counter still fits, without splitting a character", () => {
+    const bytes = (name: string) => Buffer.byteLength(name, "utf8");
+    for (const stem of ["č".repeat(300), "😀".repeat(100), `${"a".repeat(199)}ž`]) {
+      const name = safeAttachmentName(`${stem}.pdf`);
+      expect(bytes(name)).toBeLessThanOrEqual(200);
+      expect(name).toEndWith(".pdf");
+      expect(name).not.toContain("\ufffd");
+      expect(Buffer.from(name, "utf8").toString("utf8")).toBe(name);
+      expect(bytes(dedupeNames([name, name, name])[2] ?? "")).toBeLessThanOrEqual(255);
+    }
   });
 
   test("keeps ordinary Czech names intact", () => {

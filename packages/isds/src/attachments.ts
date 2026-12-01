@@ -1,5 +1,7 @@
 export const MAX_MESSAGE_BYTES = 20 * 1024 * 1024;
 export const MAX_FILE_NAME_LENGTH = 255;
+// File systems count a name in UTF-8 bytes (255 at most); 200 leaves room for a " (N)" counter.
+export const MAX_FILE_NAME_BYTES = 200;
 
 export type AttachmentFormat = {
   readonly mimeType: string;
@@ -77,6 +79,18 @@ function splitExtension(name: string): { stem: string; extension: string } {
   return dot <= 0 ? { stem: name, extension: "" } : { stem: name.slice(0, dot), extension: name.slice(dot) };
 }
 
+/** The longest prefix of whole characters that fits into `budget` UTF-8 bytes. */
+function withinBytes(value: string, budget: number): string {
+  let used = 0;
+  let kept = "";
+  for (const character of value) {
+    used += Buffer.byteLength(character, "utf8");
+    if (used > budget) break;
+    kept += character;
+  }
+  return kept;
+}
+
 // File names are chosen by the message sender, so they are untrusted input for any path we write to.
 export function safeAttachmentName(name: string | null | undefined, index = 0): string {
   const lastComponent = (name ?? "").normalize("NFC").replace(/\\/g, "/").split("/").pop() ?? "";
@@ -85,7 +99,7 @@ export function safeAttachmentName(name: string | null | undefined, index = 0): 
 
   const { stem, extension } = splitExtension(cleaned);
   const limitedExtension = extension.slice(0, 16);
-  const limitedStem = stem.slice(0, MAX_FILE_NAME_LENGTH - limitedExtension.length);
+  const limitedStem = withinBytes(stem, MAX_FILE_NAME_BYTES - Buffer.byteLength(limitedExtension, "utf8"));
   const firstSegment = limitedStem.split(".")[0] ?? "";
   const safeStem = RESERVED_NAMES.test(firstSegment) ? `_${limitedStem}` : limitedStem;
   return `${safeStem}${limitedExtension}`;
