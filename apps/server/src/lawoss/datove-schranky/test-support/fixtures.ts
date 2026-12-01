@@ -78,6 +78,8 @@ export type FakeIsds = {
   /** Makes the next call of that operation fail once. */
   failNext(operation: string, detail: IsdsFailureDetail): void;
   directory: Map<string, string>;
+  /** What ownerInfo says about the box these credentials open. */
+  owner: { name: string };
 };
 
 /** An ISDS that accepts exactly one user name and password and remembers what it was asked. */
@@ -86,6 +88,7 @@ export function fakeIsds(): FakeIsds {
   const messages = new Map<string, Uint8Array>(), delivery = new Map<string, Uint8Array>();
   const directory = new Map<string, string>([["soud001", "Okresní soud Syntetický"]]);
   const failures = new Map<string, IsdsFailureDetail>();
+  const owner = { name: "Advokát Zkušební" };
   const step = (operation: string, password: string) => {
     calls.push(operation);
     if (password !== PASSWORD) throw new IsdsFailure({ kind: "auth" });
@@ -96,7 +99,7 @@ export function fakeIsds(): FakeIsds {
     const secret = username === USERNAME ? password : "";
     return {
       environment,
-      async ownerInfo() { step("ownerInfo", secret); return { id: boxId(OWN_BOX), name: "Advokát Zkušební", type: "PFO_ADVOK" }; },
+      async ownerInfo() { step("ownerInfo", secret); return { id: boxId(OWN_BOX), name: owner.name, type: "PFO_ADVOK" }; },
       async listMessages(input) {
         step(`listMessages:${input.direction}`, secret);
         return { messages: [{
@@ -132,7 +135,7 @@ export function fakeIsds(): FakeIsds {
       },
     };
   };
-  return { clientFor, calls, created, messages, delivery, directory, failNext: (operation, detail) => { failures.set(operation, detail); } };
+  return { clientFor, calls, created, messages, delivery, directory, owner, failNext: (operation, detail) => { failures.set(operation, detail); } };
 }
 
 export type NativeAnswer = "allow" | "deny";

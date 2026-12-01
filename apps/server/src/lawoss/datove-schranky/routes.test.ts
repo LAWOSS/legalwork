@@ -137,3 +137,13 @@ test("a refused login with a password saved over 85 days ago is reported as an e
   const refused = await recent.use(account.id, (client) => client.listMessages({ direction: "received" })).catch((error: unknown) => error);
   expect(refused instanceof IsdsFailure && refused.detail.kind).toBe("auth");
 });
+
+test("a stored record the vault cannot accept is an internal error, not the caller's invalid input, and shows none of it", async () => {
+  const h = await start();
+  h.isds.owner.name = `Advokát ${"Zkušební ".repeat(60)}`;
+  const added = await h.call("POST", "/lawoss/datove-schranky", { body: { label: "Kancelář", environment: "test", username: USERNAME, password: PASSWORD } });
+  expect(added).toMatchObject({ status: 500, json: { code: "data_box_internal" } });
+  expect(added.text).not.toContain("Zkušební");
+  expect(added.text).not.toContain("ownName");
+  expect(added.text).not.toContain(PASSWORD);
+});

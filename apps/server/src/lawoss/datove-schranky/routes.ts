@@ -57,12 +57,18 @@ export function registerDataBoxRoutes(options: {
     try { return await work(); } finally { sending = false; }
   };
 
-  /** Every handler parses its input with zod and speaks ISDS only through here, so both failures get one shape. */
+  /** The request's own input; only its failure is the caller's invalid input. */
+  const parsed = <Schema extends z.ZodType>(schema: Schema, value: unknown): z.output<Schema> => {
+    const result = schema.safeParse(value);
+    if (!result.success) throw new ApiError(400, "data_box_input", "The data box request is not valid.", { fields: result.error.issues.map((issue) => issue.path.join(".")) });
+    return result.data;
+  };
+  /** Handlers speak ISDS only through here, so its failures get one shape. A schema failure past `parsed` is ours. */
   const route = (method: string, path: string, auth: "client" | "host-token", handler: (ctx: RequestContext) => Promise<Response>) =>
     addRoute(routes, method, path, auth, async (ctx) => {
       try { return await handler(ctx); }
       catch (error) {
-        if (error instanceof z.ZodError) throw new ApiError(400, "data_box_input", "The data box request is not valid.", { fields: error.issues.map((issue) => issue.path.join(".")) });
+        if (error instanceof z.ZodError) throw new ApiError(500, "data_box_internal", "The app could not process its data box records.");
         throw asApiError(error);
       }
     });
@@ -72,17 +78,17 @@ export function registerDataBoxRoutes(options: {
     options.requireClientScope(ctx, "collaborator");
     return options.resolveWorkspace(config, ctx.params.id ?? "");
   };
-  const box = (ctx: RequestContext) => accountIdSchema.parse(ctx.params.box);
+  const box = (ctx: RequestContext) => parsed(accountIdSchema, ctx.params.box);
 
   const settings = "/lawoss/datove-schranky";
   route("GET", settings, "host-token", async () => jsonResponse({ accounts: await store.list() }));
   route("POST", settings, "host-token", async (ctx) => {
     options.ensureWritable(config);
-    return jsonResponse({ account: await store.add(addAccountSchema.parse(await body(ctx))) }, 201);
+    return jsonResponse({ account: await store.add(parsed(addAccountSchema, await body(ctx))) }, 201);
   });
   route("PATCH", `${settings}/:box`, "host-token", async (ctx) => {
     options.ensureWritable(config);
-    return jsonResponse({ account: await store.update(box(ctx), updateAccountSchema.parse(await body(ctx))) });
+    return jsonResponse({ account: await store.update(box(ctx), parsed(updateAccountSchema, await body(ctx))) });
   });
   route("DELETE", `${settings}/:box`, "host-token", async (ctx) => {
     options.ensureWritable(config);
@@ -97,7 +103,7 @@ export function registerDataBoxRoutes(options: {
   });
   route("GET", `${scoped}/:box/zpravy`, "client", async (ctx) => {
     await workspaceOf(ctx);
-    const input = listMessagesQuerySchema.parse(query(ctx));
+    const input = parsed(listMessagesQuerySchema, query(ctx));
     const page = await store.use(box(ctx), (client) => client.listMessages({
       direction: DIRECTION[input.smer], offset: input.offset, limit: input.limit,
       ...(input.od ? { from: input.od } : {}), ...(input.do ? { to: input.do } : {}),
@@ -106,7 +112,7 @@ export function registerDataBoxRoutes(options: {
   });
   route("GET", `${scoped}/:box/hledat`, "client", async (ctx) => {
     await workspaceOf(ctx);
-    const input = findQuerySchema.parse(query(ctx));
+    const input = parsed(findQuerySchema, query(ctx));
     const found = await store.use(box(ctx), (client) => client.findDataBox({
       ...(input.dbId ? { dbId: input.dbId } : {}), ...(input.ic ? { ic: input.ic } : {}), ...(input.nazev ? { name: input.nazev } : {}),
     }));
@@ -115,8 +121,8 @@ export function registerDataBoxRoutes(options: {
   route("POST", `${scoped}/:box/zpravy/:message/import`, "client", async (ctx) => {
     options.ensureWritable(config);
     const workspace = await workspaceOf(ctx);
-    const input = importBodySchema.parse(await body(ctx));
-    const messageId = messageIdSchema.parse(ctx.params.message);
+    const input = parsed(importBodySchema, await body(ctx));
+    const messageId = parsed(messageIdSchema, ctx.params.message);
     return jsonResponse(await oneAtATime(() => store.use(box(ctx), (client, account) => importMessage({
       client, account, root: workspace.path, matter: input.spis, messageId, direction: DIRECTION[input.smer],
     }))));
@@ -124,7 +130,7 @@ export function registerDataBoxRoutes(options: {
   route("POST", `${scoped}/:box/odeslat`, "client", async (ctx) => {
     options.ensureWritable(config);
     const workspace = await workspaceOf(ctx);
-    const input = sendBodySchema.parse(await body(ctx));
+    const input = parsed(sendBodySchema, await body(ctx));
     const id = box(ctx);
     return jsonResponse(sendResponse(await sendAlone(() => store.use(id, (client, account) => sendDataMessage({
       host, client, account, currentAccount: () => store.get(id), workspace: { id: workspace.id, path: workspace.path }, signal: ctx.request.signal,
