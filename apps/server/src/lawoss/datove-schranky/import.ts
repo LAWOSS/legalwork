@@ -140,9 +140,10 @@ export async function importMessage(input: {
     } catch (error) {
       // The register write can fail after its rename (e.g. setting mtime on a network share): then the row already points here.
       const registered = await alreadyImported(matter, zfoName).catch(() => null);
-      if (registered) return registered;
-      // This run created the folder exclusively and nothing refers to it yet, so it goes with the failure.
+      if (registered?.inputId === id) return registered;
+      // This run created the folder exclusively and nothing refers to it, so it goes with the failure.
       await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      if (registered) return registered;
       throw error;
     }
     return {
