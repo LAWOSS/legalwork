@@ -125,7 +125,10 @@ export function createDataBoxStore(config: ServerConfig, options: { clientFor?: 
     async use(id, work) {
       const account = await stored(id);
       // Repeated logins with a refused password can lock the box in ISDS; Settings asks for the new one.
-      if (account.credentialState === "rejected" || account.credentialState === "password_expired") {
+      if (account.credentialState === "password_expired") {
+        throw new ApiError(422, "data_box_password_expired", "The data box password has expired. Change it in the ISDS portal, then save the new one in Settings › Integrations › Datové schránky; until then the app does not sign in to this box.");
+      }
+      if (account.credentialState === "rejected") {
         throw new ApiError(422, "data_box_credentials_rejected", "The data box refused the saved password. Save the current password in Settings › Integrations › Datové schránky; until then the app does not sign in to this box.");
       }
       const client = clientFor({ environment: account.environment, username: account.username, password: account.password });
