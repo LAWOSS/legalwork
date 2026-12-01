@@ -10,6 +10,13 @@ test('CI and release defaults build every runtime and one guest per architecture
   assert.deepEqual(guest.include.map(({ arch }) => arch).sort(), ['arm64', 'x64']);
 });
 
+test('the isolated macOS build creates its venv with Homebrew Python', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/sandbox-runtime.yml', import.meta.url), 'utf8');
+  const build = readFileSync(new URL('../sandbox/build-macos.sh', import.meta.url), 'utf8');
+  assert.ok(workflow.includes("QEMU_BUILD_PYTHON: ${{ runner.environment == 'self-hosted' && '/opt/homebrew/bin/python3' || 'python3' }}"));
+  assert.ok(build.includes('"${QEMU_BUILD_PYTHON:-python3}" -m venv "$work/sandbox-tools"'));
+});
+
 test('Windows alpha prepares both Windows targets without unrelated host builds', () => {
   const { guest, runtime } = sandboxMatrices('win32-x64,win32-arm64');
   assert.deepEqual(runtime.include.map(({ os, msystem, prefix }) => ({ os, msystem, prefix })), [

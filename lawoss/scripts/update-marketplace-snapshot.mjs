@@ -65,7 +65,10 @@ export async function buildSnapshot({ from, ref, metadataRef = ref, pending = []
   const lawoss = await read("lawoss-catalog.json");
   const claude = await read(".claude-plugin/marketplace.json");
   const ledger = await read("releases.json");
-  const skillOnly = new Set((ledger.inRepoSkills ?? []).map((record) => record.name));
+  const skillOnly = new Set([
+    ...(ledger.inRepoSkills ?? []),
+    ...(ledger.releases ?? []).filter((record) => record.distribution === "selfhost-skill"),
+  ].map((record) => record.name));
   const versions = new Map(claude.plugins.map((plugin) => [plugin.name, { version: plugin.version, source: plugin.source }]));
   const plugins = Object.entries(lawoss.plugins).map(([name, meta]) => {
     const entry = versions.get(name);

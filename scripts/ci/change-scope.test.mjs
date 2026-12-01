@@ -55,10 +55,10 @@ test('filter changes run tooling and workflow changes exercise the relevant entr
 test('selection covers the whole PR/push and includes deleted and renamed dependencies', () => {
   const cwd = mkdtempSync(path.join(tmpdir(), 'ci-scope-git-'));
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
-  const inspect = (base, head, event = 'pull_request') => {
+  const inspect = (base, head, event = 'pull_request', ref = '') => {
     const output = path.join(cwd, 'output'); writeFileSync(output, '');
     execFileSync(process.execPath, [fileURLToPath(new URL('./change-scope.mjs', import.meta.url))], { cwd,
-      env: { ...process.env, EVENT_NAME: event, BASE_SHA: base, HEAD_SHA: head, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '' } });
+      env: { ...process.env, EVENT_NAME: event, GIT_REF: ref, BASE_SHA: base, HEAD_SHA: head, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '' } });
     return Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(line => line.split('=')));
   };
   try {
@@ -69,6 +69,9 @@ test('selection covers the whole PR/push and includes deleted and renamed depend
     git('mv', 'apps/server/src/approvals.ts', 'README.txt'); git('commit', '-m', 'remove runtime input');
     writeFileSync(path.join(cwd, 'README.md'), 'later docs'); git('add', 'README.md'); git('commit', '-m', 'docs');
     const head = git('rev-parse', 'HEAD');
+    // A one-shot PR acceptance branch must exercise the complete candidate, even with a docs-only last commit.
+    const alias = `refs/heads/ci/local-macos/pr-636/${head}`;
+    assert.ok(Object.values(inspect(git('rev-parse', 'HEAD^'), head, 'push', alias)).every(value => value === 'true'));
     assert.equal(inspect(base, head).sandbox, 'true'); assert.equal(inspect(base, head, 'push').sandbox, 'true');
     git('checkout', 'dev'); writeFileSync(path.join(cwd, 'apps/server/src/new.ts'), 'unrelated base change');
     git('add', 'apps'); git('commit', '-m', 'base advance');

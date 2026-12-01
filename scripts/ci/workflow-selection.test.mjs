@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { changeScope } from './change-scope.mjs';
@@ -51,13 +53,21 @@ test('documentation and focused manual acceptance do not accidentally launch ful
 
 test('failed prerequisites cannot become successful selected-check summaries', () => {
   const summary = main.jobs['ci-result'];
-  assert.equal(summary.if, 'always()');
+  assert.equal(summary.if, "always() && !github.event.deleted && needs.pr-verification.outputs.source != 'locked'");
   assert.deepEqual([...summary.needs].sort(), Object.keys(main.jobs).filter(key => key !== 'ci-result').sort());
   const script = summary.steps[0].run;
   const run = results => execFileSync('bash', ['-c', script], { env: { ...process.env, RESULTS: JSON.stringify(results) }, stdio: 'pipe' });
   assert.doesNotThrow(() => run({ build: { result: 'success' }, unrelated: { result: 'skipped' } }));
   assert.throws(() => run({ build: { result: 'failure' }, dependent: { result: 'skipped' } }));
   assert.throws(() => run({ build: { result: 'cancelled' } }));
+});
+
+test('Windows ARM64 runtime and packaging install Bun without restoring a drive-specific cache', () => {
+  const desktop = workflow('ci-desktop-packaging').jobs;
+  for (const job of [workflow('sandbox-runtime').jobs.runtime, desktop['package-smoke'], desktop['isir-native']]) {
+    const setup = job.steps.find(step => step.uses?.startsWith('oven-sh/setup-bun@'));
+    assert.equal(setup.with['no-cache'], "${{ matrix.os == 'windows-11-arm' }}");
+  }
 });
 
 test('Windows archive acceptance consumes its existing runtime and selects only Windows desktop jobs', () => {
@@ -67,7 +77,7 @@ test('Windows archive acceptance consumes its existing runtime and selects only 
   assert.equal(acceptance.with.runtime_provided, true);
   assert.equal(acceptance.with['windows-only'], true);
   assert.equal(main.jobs['windows-protected-runtime'].with.targets, 'win32-x64,win32-arm64');
-  assert.equal(jobs['sandbox-runtime'].if, '${{ !inputs.runtime_provided }}');
+  assert.match(jobs['sandbox-runtime'].if, /!inputs\.runtime_provided/);
 
   for (const job of ['package-smoke', 'isir-native']) {
     const matrix = jobs[job].strategy.matrix.slice(3, -2).trim().replace(/inputs\.([\w-]+)/g, 'inputs["$1"]');
@@ -113,9 +123,20 @@ test('required PR workflows have job filtering, and reusable/manual workflows st
   // workflow_dispatch: operátor môže tip Package Smoke spustiť ručne (agenti majú 403 na rerun).
   const packaging = workflow('ci-desktop-packaging').on;
   assert.deepEqual(Object.keys(packaging).sort(), ['pull_request', 'push', 'workflow_call', 'workflow_dispatch']);
-  assert.deepEqual([packaging.pull_request.branches, packaging.push.branches], [['dev'], ['dev']]);
-  // Tip docs-only push nesmie znova spustiť Package Smoke; PR spúšťanie ostáva bez paths-ignore.
-  assert.deepEqual(packaging.push['paths-ignore'], ['docs/**', 'progress.txt']);
+  const pushBranches = ['dev', 'ci/local-macos/pr-[0-9]+/[0-9a-f]+'];
+  assert.deepEqual(packaging.pull_request.branches, ['dev']);
+  assert.deepEqual(packaging.push.branches, pushBranches);
+  assert.deepEqual(main.on.push.branches, pushBranches);
+  assert.match(main.jobs.changes.if, /!github\.event\.deleted/);
+  assert.match(main.jobs['ci-result'].if, /!github\.event\.deleted/);
+  for (const [name, job] of Object.entries(workflow('ci-desktop-packaging').jobs)) {
+    assert.match(job.if, /!github\.event\.deleted/, `${name} must not rebuild when the operator deletes the alias`);
+  }
+  assert.equal(packaging.push.tags, undefined);
+  assert.equal(main.on.push.tags, undefined);
+  // GitHub can produce an empty path diff for a new ref on an existing SHA.
+  assert.equal(packaging.push['paths-ignore'], undefined);
+  assert.equal(packaging.push.paths, undefined);
   assert.equal(packaging.pull_request['paths-ignore'], undefined);
   for (const file of readdirSync(new URL('../../.github/workflows/', import.meta.url))) {
     const config = workflow(file.slice(0, -4));
@@ -123,4 +144,131 @@ test('required PR workflows have job filtering, and reusable/manual workflows st
       for (const dependency of [job.needs ?? []].flat()) assert.ok(config.jobs[dependency], `${file}: unknown dependency ${dependency}`);
     }
   }
+});
+
+test('only a reviewed same-repo PR head into dev delegates the two matrices', () => {
+  const name = 'ci-pr-verification', called = './.github/workflows/' + name + '.yml';
+  const desktop = workflow('ci-desktop-packaging').jobs;
+  for (const jobs of [main.jobs, desktop]) {
+    const route = jobs['pr-verification'];
+    assert.equal(route?.uses, called);
+    assert.equal(route.if, "${{ !github.event.deleted && github.event_name == 'pull_request' }}");
+  }
+  const route = workflow(name);
+  assert.deepEqual(Object.keys(route.on), ['workflow_call']);
+  const select = route.jobs.select;
+  assert.equal(select.steps.some(step => step.uses), false);
+  assert.equal(route.on.workflow_call.outputs.source.value, '${{ jobs.select.outputs.source }}');
+  assert.equal(select.outputs.source, '${{ steps.selection.outputs.source }}');
+  const step = select.steps.find(step => step.id === 'selection');
+  assert.equal(step.env.SOURCE, '${{ matrix.source }}');
+  assert.equal(select.strategy.matrix.source.length, 1);
+  const expr = select.strategy.matrix.source[0].slice(3, -2);
+  const evaluate = Function('github', 'vars', `return (${expr});`);
+  const repo = 'Omni-Legal-Products/lawoss', sha = 'a'.repeat(40);
+  const pr = { head: { sha, repo: { full_name: repo } }, base: { ref: 'dev', repo: { full_name: repo } } };
+  const ctx = { event_name: 'pull_request', repository: repo, sha: 'b'.repeat(40), event: { pull_request: pr } };
+  const source = (github, approved = sha) => evaluate(github, { LAWOSS_LOCAL_MAC_SHA: approved });
+  assert.equal(source(ctx), 'locked');
+  for (const candidate of ['', ctx.sha]) assert.equal(source(ctx, candidate), 'primary');
+  for (const props of [{ head: { ...pr.head, repo: { full_name: 'fork/lawoss' } } },
+    { base: { ...pr.base, ref: 'other' } }, { base: { ...pr.base, repo: { full_name: 'fork/lawoss' } } }]) {
+    assert.equal(source({ ...ctx, event: { pull_request: { ...pr, ...props } } }), 'primary');
+  }
+  for (const props of [{ event_name: 'push' }, { event_name: 'workflow_dispatch' }, { repository: 'fork/lawoss' }]) {
+    assert.equal(source({ ...ctx, ...props }), 'primary');
+  }
+  const files = mkdtempSync(path.join(tmpdir(), 'pr-verification-'));
+  try {
+    for (const decision of ['locked', 'primary']) {
+      const output = path.join(files, decision), summary = path.join(files, decision + '.md');
+      writeFileSync(summary, '');
+      execFileSync('bash', ['-euo', 'pipefail', '-c', step.run], { env: { ...process.env, SOURCE: decision,
+        PR: '636', HEAD_SHA: sha, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary } });
+      assert.equal(readFileSync(output, 'utf8').trim(), `source=${decision}`);
+      assert.equal(readFileSync(summary, 'utf8').includes(`ci/local-macos/pr-636/${sha}`), decision === 'locked');
+    }
+  } finally { rmSync(files, { recursive: true, force: true }); }
+  const start = (expression, event, result, source) => {
+    const js = expression.slice(3, -2).replace(/needs\.([\w-]+)/g, 'needs["$1"]');
+    return Boolean(Function('github', 'needs', 'inputs', 'cancelled', `return (${js});`)({ event_name: event, event: { deleted: false } },
+      { 'pr-verification': { result, outputs: { source } }, plan: { result: 'skipped', outputs: {} } },
+      { runtime_provided: false, 'derivative-manifest-sha256': '' }, () => false));
+  };
+  for (const entry of [main.jobs.changes, desktop['sandbox-runtime'], desktop['opencode-engine']]) {
+    assert.ok([entry.needs].flat().includes('pr-verification'));
+    const expression = entry.if.replace(/inputs\.([\w-]+)/g, 'inputs["$1"]');
+    assert.ok(start(expression, 'pull_request', 'success', 'primary'));
+    for (const [result, decision] of [['success', 'locked'], ['success', ''], ['failure', 'primary'], ['skipped', '']]) {
+      assert.equal(start(expression, 'pull_request', result, decision), false);
+    }
+    assert.ok(start(expression, 'push', 'skipped', ''));
+    assert.ok(start(expression, 'workflow_dispatch', 'skipped', ''));
+  }
+  // GitHub emits the unsuffixed ID / literal matrix template when the job is skipped before expansion.
+  assert.equal(main.jobs['legalwork-tests'].name, undefined);
+  assert.ok(main.jobs['legalwork-tests'].if.includes("needs.changes.result == 'success'"));
+  assert.equal(desktop['package-smoke'].name, 'Package and launch (${{ matrix.os }})');
+  assert.equal(workflow('ci-i18n').jobs['pr-verification'], undefined);
+  assert.equal(workflow('ci-i18n').on.push.branches.includes('ci/local-macos/pr-[0-9]+/[0-9a-f]+'), false);
+});
+
+test('only dev pushes compare paths and omit expensive packaging on docs-only changes', () => {
+  const { plan } = workflow('ci-desktop-packaging').jobs;
+  assert.ok(plan.if.includes("!github.event.deleted && github.event_name == 'push' && github.ref == 'refs/heads/dev'"));
+  assert.ok(plan.if.includes("github.workflow_ref == format('{0}/.github/workflows/ci-desktop-packaging.yml@refs/heads/dev', github.repository)"));
+  const step = plan.steps.find(step => step.id === 'scope');
+  assert.equal(step.env.BEFORE, '${{ github.event.before }}');
+  assert.equal(plan.steps[0].with['fetch-depth'], 1);
+  assert.equal(plan.steps[0].with['sparse-checkout'], '.github/workflows');
+  const cwd = mkdtempSync(path.join(tmpdir(), 'package-plan-'));
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', ...args], { cwd, encoding: 'utf8' }).trim();
+  const commit = () => { git('add', '.'); git('commit', '-qm', 'fixture'); return git('rev-parse', 'HEAD'); };
+  const output = path.join(cwd, '.git', 'scope');
+  const scope = (before, head) => {
+    writeFileSync(output, '');
+    execFileSync('bash', ['-euo', 'pipefail', '-c', step.run], { cwd, env: { ...process.env, BEFORE: before, GITHUB_SHA: head, GITHUB_OUTPUT: output }, stdio: 'pipe' });
+    return readFileSync(output, 'utf8').trim();
+  };
+  try {
+    git('init', '-q'); git('remote', 'add', 'origin', cwd); mkdirSync(path.join(cwd, 'docs')); writeFileSync(path.join(cwd, 'code'), 'one');
+    const base = commit();
+    writeFileSync(path.join(cwd, 'docs', 'guide.md'), 'text'); writeFileSync(path.join(cwd, 'progress.txt'), 'text');
+    const docs = commit(); assert.equal(scope(base, docs), 'build=false');
+    git('mv', 'code', 'docs/code'); const moved = commit(); assert.equal(scope(docs, moved), 'build=true');
+    assert.equal(scope(base, moved), 'build=true');
+    assert.throws(() => scope('a'.repeat(40), moved));
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+test('packaging requires its selected producers and a failed planner fails the actual package check', () => {
+  const jobs = workflow('ci-desktop-packaging').jobs;
+  const passes = (expression, plan, runtime = 'skipped', engine = 'skipped', inputs = {}) => {
+    const js = expression.replace(/\$\{\{|}}/g, '').replace(/(needs|inputs)\.([\w-]+)/g, '$1["$2"]');
+    return Boolean(Function('github', 'needs', 'inputs', 'cancelled', `return (${js});`)({ event: { deleted: false } },
+      { plan, 'sandbox-runtime': { result: runtime }, 'opencode-engine': { result: engine } },
+      { runtime_provided: false, 'derivative-manifest-sha256': '', ...inputs }, () => false));
+  };
+  const bypass = { result: 'skipped', outputs: {} }, build = { result: 'success', outputs: { build: 'true' } };
+  const docs = { result: 'success', outputs: { build: 'false' } }, fail = { result: 'failure', outputs: {} };
+  for (const name of ['sandbox-runtime', 'opencode-engine']) {
+    assert.ok([jobs[name].needs].flat().includes('plan'));
+    for (const plan of [bypass, build]) assert.ok(passes(jobs[name].if, plan), name);
+    for (const plan of [docs, fail]) assert.equal(passes(jobs[name].if, plan), false, name);
+  }
+  for (const name of ['package-smoke', 'isir-native', 'memory-budget']) {
+    const guard = jobs[name].if;
+    assert.ok(passes(guard, bypass, 'success', 'success'), name);
+    assert.ok(passes(guard, build, 'success', 'success'), name);
+    assert.equal(passes(guard, docs), false, name);
+    assert.equal(passes(guard, bypass, 'skipped', 'success'), false, name);
+    assert.equal(passes(guard, bypass, 'success', 'skipped'), false, name);
+    assert.ok(passes(guard, bypass, 'skipped', 'skipped', { runtime_provided: true, 'derivative-manifest-sha256': 'abc' }), name);
+  }
+  const real = jobs['package-smoke'];
+  assert.equal(real.name, 'Package and launch (${{ matrix.os }})');
+  assert.ok(real.needs.includes('plan'));
+  assert.ok(passes(real.if, fail));
+  assert.equal(real.steps[0].if, "needs.plan.result == 'failure'");
+  assert.throws(() => execFileSync('bash', ['-e', '-c', real.steps[0].run], { stdio: 'pipe' }));
 });
