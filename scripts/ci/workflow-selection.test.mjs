@@ -10,6 +10,13 @@ import { changeScope } from './change-scope.mjs';
 const { parse } = createRequire(new URL('../../apps/desktop/package.json', import.meta.url))('yaml');
 const workflow = name => parse(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'), { uniqueKeys: true });
 const main = workflow('ci-tests');
+// Evaluates the desktop package matrix for one event; the locked PR branch push selects only macOS.
+function desktopMatrix(job, inputs, github = { event_name: 'push', ref: 'refs/heads/dev' }) {
+  const expr = job.strategy.matrix.slice(3, -2).trim().replace(/inputs\.([\w-]+)/g, 'inputs["$1"]');
+  return Function('inputs', 'github', 'fromJSON', 'startsWith', 'endsWith', 'format', `return (${expr});`)(inputs,
+    { repository: 'Omni-Legal-Products/lawoss', event: { created: true }, sha: 'a'.repeat(40), ...github }, JSON.parse,
+    (s, p) => s.startsWith(p), (s, p) => s.endsWith(p), (t, ...v) => t.replace(/\{(\d+)\}/g, (_, i) => v[i]));
+}
 function condition(expression, scope, { engine = 'skipped', event = 'pull_request', inputs = {}, os = 'Linux' } = {}) {
   const needs = { changes: { result: 'success', outputs: Object.fromEntries(Object.entries(scope).map(([key, value]) => [key, String(value)])) },
     'opencode-derivative': { result: engine }, 'engine-build-inputs': { result: 'success' } };
@@ -53,7 +60,7 @@ test('documentation and focused manual acceptance do not accidentally launch ful
 
 test('failed prerequisites cannot become successful selected-check summaries', () => {
   const summary = main.jobs['ci-result'];
-  assert.equal(summary.if, "always() && !github.event.deleted && needs.pr-verification.outputs.source != 'locked'");
+  assert.equal(summary.if, 'always() && !github.event.deleted');
   assert.deepEqual([...summary.needs].sort(), Object.keys(main.jobs).filter(key => key !== 'ci-result').sort());
   const script = summary.steps[0].run;
   const run = results => execFileSync('bash', ['-c', script], { env: { ...process.env, RESULTS: JSON.stringify(results) }, stdio: 'pipe' });
@@ -79,23 +86,32 @@ test('Windows archive acceptance consumes its existing runtime and selects only 
   assert.equal(main.jobs['windows-protected-runtime'].with.targets, 'win32-x64,win32-arm64');
   assert.match(jobs['sandbox-runtime'].if, /!inputs\.runtime_provided/);
 
+  const locked = { event_name: 'push', ref: `refs/heads/ci/local-macos/pr-635/${'a'.repeat(40)}` };
   for (const job of ['package-smoke', 'isir-native']) {
-    const matrix = jobs[job].strategy.matrix.slice(3, -2).trim().replace(/inputs\.([\w-]+)/g, 'inputs["$1"]');
-    const select = Function('inputs', 'fromJSON', `return (${matrix});`);
-    assert.deepEqual(select({ 'windows-only': true }, JSON.parse).include.map(target => target.os),
-      ['windows-2022', 'windows-11-arm']);
-    assert.deepEqual(select({ 'windows-only': false }, JSON.parse).include.map(target => target.os),
+    const select = (inputs, github) => desktopMatrix(jobs[job], inputs, github).include.map(target => target.os);
+    assert.deepEqual(select({ 'windows-only': true }), ['windows-2022', 'windows-11-arm']);
+    assert.deepEqual(select({ 'windows-only': false }), ['ubuntu-latest', 'windows-2022', 'macos-15', 'windows-11-arm']);
+    // PR: hostované Linux a Windows bez macOS. Zamknutá vetva PR: len macOS na izolovanom Macu.
+    assert.deepEqual(select({ 'windows-only': false }, { event_name: 'pull_request' }), ['ubuntu-latest', 'windows-2022', 'windows-11-arm']);
+    assert.deepEqual(select({ 'windows-only': false }, locked), ['macos-15']);
+    assert.deepEqual(select({ 'windows-only': false }, { ...locked, ref: 'refs/heads/ci/local-macos/pr-635/other' }),
       ['ubuntu-latest', 'windows-2022', 'macos-15', 'windows-11-arm']);
   }
   const ram = Object.values(jobs).find(job => job.name === 'RAM budget 2 GB (macos-15)');
-  assert.ok(ram.if.startsWith('${{ !inputs.windows-only && '));
+  assert.ok(ram.if.startsWith("${{ !inputs.windows-only && github.event_name != 'pull_request' && "));
+  const targets = jobs['sandbox-runtime'].with.targets.slice(3, -2);
+  const runtime = github => Function('github', 'startsWith', 'endsWith', 'format', `return (${targets});`)(
+    { repository: 'Omni-Legal-Products/lawoss', event: { created: true }, sha: 'a'.repeat(40), ref: 'refs/heads/dev', ...github },
+    (s, p) => s.startsWith(p), (s, p) => s.endsWith(p), (t, ...v) => t.replace(/\{(\d+)\}/g, (_, i) => v[i]));
+  assert.equal(runtime({ event_name: 'pull_request' }), 'linux-x64,win32-x64,win32-arm64');
+  assert.equal(runtime(locked), 'darwin-arm64');
+  assert.equal(runtime({ event_name: 'push' }), 'linux-x64,win32-x64,win32-arm64,darwin-arm64');
 });
 
 // LAWOSS: matica balenia má štyri hostiteľov (ubuntu x64, Windows x64/ARM64, macOS ARM64); „Package and launch“ sú povinné kontroly rulesetu.
 test('all LAWOSS package jobs retain storage checks without a duplicate six-host suite', () => {
   const packaging = workflow('ci-desktop-packaging').jobs['package-smoke'];
-  const matrix = packaging.strategy.matrix.slice(3, -2).trim().replace(/inputs\.([\w-]+)/g, 'inputs["$1"]');
-  const selected = Function('inputs', 'fromJSON', `return (${matrix});`)({ 'windows-only': false }, JSON.parse);
+  const selected = desktopMatrix(packaging, { 'windows-only': false });
   assert.equal(selected.include.length, 4);
   const commands = packaging.steps.map(step => step.run ?? '').join('\n');
   for (const file of ['native-config-state.test.ts', 'connectors/storage-transition.test.ts', 'agent-sandbox/project-approvals.test.ts']) assert.ok(commands.includes(file));
@@ -146,7 +162,7 @@ test('required PR workflows have job filtering, and reusable/manual workflows st
   }
 });
 
-test('only a reviewed same-repo PR head into dev delegates the two matrices', () => {
+test('every PR runs its hosted checks and only explains where macOS comes from', () => {
   const name = 'ci-pr-verification', called = './.github/workflows/' + name + '.yml';
   const desktop = workflow('ci-desktop-packaging').jobs;
   for (const jobs of [main.jobs, desktop]) {
@@ -156,54 +172,49 @@ test('only a reviewed same-repo PR head into dev delegates the two matrices', ()
   }
   const route = workflow(name);
   assert.deepEqual(Object.keys(route.on), ['workflow_call']);
+  assert.doesNotMatch(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'), /vars\./);
   const select = route.jobs.select;
   assert.equal(select.steps.some(step => step.uses), false);
-  assert.equal(route.on.workflow_call.outputs.source.value, '${{ jobs.select.outputs.source }}');
-  assert.equal(select.outputs.source, '${{ steps.selection.outputs.source }}');
+  assert.equal(route.on.workflow_call.outputs.mac.value, '${{ jobs.select.outputs.mac }}');
   const step = select.steps.find(step => step.id === 'selection');
-  assert.equal(step.env.SOURCE, '${{ matrix.source }}');
-  assert.equal(select.strategy.matrix.source.length, 1);
-  const expr = select.strategy.matrix.source[0].slice(3, -2);
-  const evaluate = Function('github', 'vars', `return (${expr});`);
+  assert.equal(step.env.MAC, '${{ matrix.mac }}');
+  assert.equal(select.strategy.matrix.mac.length, 1);
+  const evaluate = Function('github', `return (${select.strategy.matrix.mac[0].slice(3, -2)});`);
   const repo = 'Omni-Legal-Products/lawoss', sha = 'a'.repeat(40);
   const pr = { head: { sha, repo: { full_name: repo } }, base: { ref: 'dev', repo: { full_name: repo } } };
-  const ctx = { event_name: 'pull_request', repository: repo, sha: 'b'.repeat(40), event: { pull_request: pr } };
-  const source = (github, approved = sha) => evaluate(github, { LAWOSS_LOCAL_MAC_SHA: approved });
-  assert.equal(source(ctx), 'locked');
-  for (const candidate of ['', ctx.sha]) assert.equal(source(ctx, candidate), 'primary');
+  const ctx = { event_name: 'pull_request', repository: repo, event: { pull_request: pr } };
+  assert.equal(evaluate(ctx), 'local');
   for (const props of [{ head: { ...pr.head, repo: { full_name: 'fork/lawoss' } } },
     { base: { ...pr.base, ref: 'other' } }, { base: { ...pr.base, repo: { full_name: 'fork/lawoss' } } }]) {
-    assert.equal(source({ ...ctx, event: { pull_request: { ...pr, ...props } } }), 'primary');
+    assert.equal(evaluate({ ...ctx, event: { pull_request: { ...pr, ...props } } }), 'fork');
   }
-  for (const props of [{ event_name: 'push' }, { event_name: 'workflow_dispatch' }, { repository: 'fork/lawoss' }]) {
-    assert.equal(source({ ...ctx, ...props }), 'primary');
-  }
+  assert.equal(evaluate({ ...ctx, repository: 'fork/lawoss' }), 'fork');
   const files = mkdtempSync(path.join(tmpdir(), 'pr-verification-'));
   try {
-    for (const decision of ['locked', 'primary']) {
+    for (const decision of ['local', 'fork']) {
       const output = path.join(files, decision), summary = path.join(files, decision + '.md');
       writeFileSync(summary, '');
-      execFileSync('bash', ['-euo', 'pipefail', '-c', step.run], { env: { ...process.env, SOURCE: decision,
+      execFileSync('bash', ['-euo', 'pipefail', '-c', step.run], { env: { ...process.env, MAC: decision,
         PR: '636', HEAD_SHA: sha, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary } });
-      assert.equal(readFileSync(output, 'utf8').trim(), `source=${decision}`);
-      assert.equal(readFileSync(summary, 'utf8').includes(`ci/local-macos/pr-636/${sha}`), decision === 'locked');
+      assert.equal(readFileSync(output, 'utf8').trim(), `mac=${decision}`);
+      const text = readFileSync(summary, 'utf8');
+      assert.equal(text.includes(`serve-pr.py 636 ${sha}`), decision === 'local');
+      assert.equal(text.includes('forku'), decision === 'fork');
     }
   } finally { rmSync(files, { recursive: true, force: true }); }
-  const start = (expression, event, result, source) => {
+  const start = (expression, event, result) => {
     const js = expression.slice(3, -2).replace(/needs\.([\w-]+)/g, 'needs["$1"]');
     return Boolean(Function('github', 'needs', 'inputs', 'cancelled', `return (${js});`)({ event_name: event, event: { deleted: false } },
-      { 'pr-verification': { result, outputs: { source } }, plan: { result: 'skipped', outputs: {} } },
+      { 'pr-verification': { result, outputs: {} }, plan: { result: 'skipped', outputs: {} } },
       { runtime_provided: false, 'derivative-manifest-sha256': '' }, () => false));
   };
   for (const entry of [main.jobs.changes, desktop['sandbox-runtime'], desktop['opencode-engine']]) {
     assert.ok([entry.needs].flat().includes('pr-verification'));
     const expression = entry.if.replace(/inputs\.([\w-]+)/g, 'inputs["$1"]');
-    assert.ok(start(expression, 'pull_request', 'success', 'primary'));
-    for (const [result, decision] of [['success', 'locked'], ['success', ''], ['failure', 'primary'], ['skipped', '']]) {
-      assert.equal(start(expression, 'pull_request', result, decision), false);
-    }
-    assert.ok(start(expression, 'push', 'skipped', ''));
-    assert.ok(start(expression, 'workflow_dispatch', 'skipped', ''));
+    assert.ok(start(expression, 'pull_request', 'success'));
+    for (const result of ['failure', 'skipped']) assert.equal(start(expression, 'pull_request', result), false);
+    assert.ok(start(expression, 'push', 'skipped'));
+    assert.ok(start(expression, 'workflow_dispatch', 'skipped'));
   }
   // GitHub emits the unsuffixed ID / literal matrix template when the job is skipped before expansion.
   assert.equal(main.jobs['legalwork-tests'].name, undefined);

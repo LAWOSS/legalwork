@@ -80,7 +80,7 @@ test('real engine job cannot pass by silently skipping all engine fixtures', () 
 });
 
 // The host independently verifies the branch lock, PR head and job before registering a runner.
-test('only approved dispatches or operator branch creations for that SHA use the isolated runner', () => {
+test('only the creation of the locked PR branch for that SHA uses the isolated runner', () => {
   for (const [file, job, lane] of [
     ['ci-tests', 'legalwork-tests', 'tests'],
     ['sandbox-runtime', 'runtime', 'runtime'],
@@ -88,9 +88,7 @@ test('only approved dispatches or operator branch creations for that SHA use the
   ]) {
     const selector = workflow(file).jobs[job]['runs-on'].replace(/\s+/g, ' ').trim();
     const expected = [
-      "${{ matrix.os == 'macos-15' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)))) &&",
-      "github.repository == 'Omni-Legal-Products/lawoss' &&",
-      'vars.LAWOSS_LOCAL_MAC_SHA == github.sha &&',
+      "${{ matrix.os == 'macos-15' && github.event_name == 'push' && github.event.created && github.repository == 'Omni-Legal-Products/lawoss' && startsWith(github.ref, 'refs/heads/ci/local-macos/pr-') && endsWith(github.ref, format('/{0}', github.sha)) &&",
       `fromJSON(format('{{"group":"lawoss-macos-isolated","labels":"lawoss-{0}-{1}-{2}-${lane}"}}',`,
       'github.sha, github.run_id, github.run_attempt)) || matrix.os }}',
     ].join(' ');
@@ -104,22 +102,24 @@ test('RAM and native ISIR only use the isolated Mac on the reviewed acceptance p
   const sha = 'a'.repeat(40);
   const event = { repository: 'Omni-Legal-Products/lawoss', event_name: 'push', event: { created: true },
     ref: `refs/heads/ci/local-macos/pr-636/${sha}`, sha, run_id: 23, run_attempt: 2 };
-  function select(expression, { github = event, os = 'macos-15', approved = sha } = {}) {
+  function select(expression, { github = event, os = 'macos-15' } = {}) {
     if (!expression.startsWith('${{')) return expression;
     const evaluate = Function('matrix', 'github', 'vars', 'startsWith', 'endsWith', 'format', 'fromJSON',
       `return (${expression.slice(3, -2)});`);
     const format = (template, ...values) => template.replace(/\{(\d+)\}/g, (_, i) => values[i]).replaceAll('{{', '{').replaceAll('}}', '}');
-    return evaluate({ os }, github, { LAWOSS_LOCAL_MAC_SHA: approved }, (s, prefix) => s.startsWith(prefix),
-      (s, suffix) => s.endsWith(suffix), format, JSON.parse);
+    // A repository variable no longer takes part in the routing.
+    return evaluate({ os }, github, new Proxy({}, { get: () => { throw new Error('vars must not route macOS'); } }),
+      (s, prefix) => s.startsWith(prefix), (s, suffix) => s.endsWith(suffix), format, JSON.parse);
   }
-  for (const [id, lane] of [['memory-budget', 'ram'], ['isir-native', 'isir']]) {
-    const expr = jobs[id]['runs-on'];
+  const lanes = [['memory-budget', 'ram', jobs], ['isir-native', 'isir', jobs], ['package-smoke', 'package', jobs],
+    ['legalwork-tests', 'tests', workflow('ci-tests').jobs], ['runtime', 'runtime', workflow('sandbox-runtime').jobs]];
+  for (const [id, lane, owner] of lanes) {
+    const expr = owner[id]['runs-on'];
     assert.deepEqual(select(expr), { group: 'lawoss-macos-isolated', labels: `lawoss-${sha}-23-2-${lane}` });
     for (const change of [{ event_name: 'workflow_dispatch' }, { event_name: 'pull_request' }, { event: { created: false } },
       { ref: 'refs/heads/dev' }, { ref: 'refs/heads/ci/local-macos/pr-636/wrong' }, { repository: 'fork/lawoss' }]) {
       assert.equal(select(expr, { github: { ...event, ...change } }), 'macos-15');
     }
-    assert.equal(select(expr, { approved: '' }), 'macos-15');
   }
   for (const os of ['ubuntu-latest', 'windows-2022', 'windows-11-arm']) assert.equal(select(jobs['isir-native']['runs-on'], { os }), os);
   assert.equal(jobs['isir-native']['continue-on-error'], true);
@@ -128,8 +128,15 @@ test('RAM and native ISIR only use the isolated Mac on the reviewed acceptance p
 
 test('existing required check names fail if units or a selected engine build fail', () => {
   const gate = workflow('ci-tests').jobs['legalwork-tests'];
-  // Ruleset vyžaduje `legalwork-tests (macos-15)`; matrix.os je meno checku.
-  assert.deepEqual(gate.strategy.matrix.os, ['ubuntu-latest', 'macos-15']);
+  // Ruleset vyžaduje `legalwork-tests (macos-15)`; matrix.os je meno checku. PR ho nevytvorí (ani ako preskočený),
+  // vznikne len na pushi zamknutej vetvy PR, ktorá zasa nevytvorí Linuxový check.
+  const os = github => Function('github', 'fromJSON', 'startsWith', 'endsWith', 'format', `return (${gate.strategy.matrix.os.slice(3, -2)});`)(
+    { repository: 'Omni-Legal-Products/lawoss', event: { created: true }, sha: 'a'.repeat(40), ...github }, JSON.parse,
+    (s, p) => s.startsWith(p), (s, p) => s.endsWith(p), (t, ...v) => t.replace(/\{(\d+)\}/g, (_, i) => v[i]));
+  assert.deepEqual(os({ event_name: 'pull_request' }), ['ubuntu-latest']);
+  assert.deepEqual(os({ event_name: 'push', ref: `refs/heads/ci/local-macos/pr-635/${'a'.repeat(40)}` }), ['macos-15']);
+  assert.deepEqual(os({ event_name: 'push', ref: 'refs/heads/dev' }), ['ubuntu-latest', 'macos-15']);
+  assert.deepEqual(os({ event_name: 'workflow_dispatch', ref: 'refs/heads/dev' }), ['ubuntu-latest', 'macos-15']);
 
   for (const name of ['unit-tests', 'sandbox-engine']) {
     assert.equal(workflow('ci-tests').jobs[name]['runs-on'], "${{ matrix.os == 'macos-14' && 'macos-15' || matrix.os }}");
