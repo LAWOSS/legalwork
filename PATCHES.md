@@ -1,5 +1,14 @@
 # LAWOSS downstream patches
 
+## Release App: Bun no-cache na Windows ARM64 (2026-12-01)
+
+Súbor `.github/workflows/release-macos-aarch64.yml` je multiplatformový **Release App** (nie len macOS): matica `publish-electron` zahŕňa aj `windows-11-arm`. Rovnaká chyba ako alfa `46650639036` — setup-bun obnoví cache na `D:` a hľadá `bun.exe` pod `C:\Users\runneradmin\.bun`.
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/release-macos-aarch64.yml` | `no-cache: ${{ matrix.platform == 'windows-11-arm' }}` na Setup Bun v `publish-electron`. |
+| `scripts/ci/workflow-selection.test.mjs` | Assert pre Release App (`matrix.platform`). |
+
 ## Linux unit-tests: Node SQLite len s engine buildom (2026-12-01)
 
 Krok `Verify native server SQLite under Node` bežal na Linuxe vždy, keď job `unit-tests` bežal (`units=true`). Build servera však beží len pri `engine=true`. Tooling/workflow PR (napr. alfa Bun `no-cache`) tým pádom padá na chýbajúcom `apps/server/dist/server.js`.
