@@ -1,12 +1,10 @@
 /**
- * Konfigurácia kancelárie — `Office/okf.config` (staršie `_kancelaria/`).
+ * Konfigurácia kancelárie: `Office/okf.config` (staršie `_kancelaria/`).
  *
- * Jediná vec, ktorú dnes nesie: **trvalé poverenie** advokáta, ktorým sa
- * ruší potvrdzovanie jednotlivých zápisov do L1 a L3. Je to vedomý akt —
- * advokát súbor napíše a podpíše sa v ňom menom, dôvodom a dátumom konca.
- *
- * Chýbajúci alebo neúplný súbor znamená „žiadne poverenie" a brána zostáva
- * zapnutá. Bezpečný default je ten, ktorý blokuje.
+ * Nesie nastavenia kancelárie (`client_path`, `lawyer_name`, prah mien).
+ * Trvalé poverenie (`standing_authorization` a spol.) sa od koord. #115
+ * nepoužíva: súbor vie zapísať aj agent, takže schválením advokáta nie je.
+ * Parsovanie poverenia ostáva, aby `validate` vedel povedať, že ho nekryje.
  */
 
 import { existsSync } from "node:fs";
@@ -163,7 +161,7 @@ export function inspectStandingAuthorization(
   officeDir: string | undefined,
 ): StandingAuthorizationCheck {
   let kv: Map<string, FmValue> | undefined;
-  // Nečitateľný konfig nie je poverenie — `validate` to povie, `write` chce --approve-as.
+  // Nečitateľný konfig nie je poverenie; `validate` to povie.
   try { kv = readConfig(officeDir)?.kv; }
   catch (error) { if (error instanceof ConfigReadError) return { problem: error.message }; throw error; }
   if (!kv || !kv.has("standing_authorization")) return {};

@@ -14,8 +14,11 @@ describe("describeMemoryWrite", () => {
     expect(describeMemoryWrite('node "/x/.opencode/skills/okf-pamat/resources/okf-memory.js" write "Klienti/Novák/Spisy/Odvolání" --file navrh.md --reason "lhůta k odvolání"'))
       .toEqual({ matterDir: "Klienti/Novák/Spisy/Odvolání", file: "navrh.md", reason: "lhůta k odvolání", apply: false });
   });
-  test("apply se schválením", () => {
-    expect(describeMemoryWrite("okf-memory write spis --file a.md --reason r --apply --approve-as \"JUDr. X\"")).toMatchObject({ apply: true, approvedBy: "JUDr. X" });
+  test("apply bez jména schvalovatele", () => {
+    expect(describeMemoryWrite("okf-memory write spis --file a.md --reason r --apply")).toEqual({ matterDir: "spis", file: "a.md", reason: "r", apply: true });
+  });
+  test("#115: --approve-as → nic, CLI ho odmítá a karta by ukázala schválení, které neplatí", () => {
+    expect(describeMemoryWrite("okf-memory write spis --file a.md --reason r --apply --approve-as \"JUDr. X\"")).toBeNull();
   });
   test("jen zmínka nebo jiný příkaz → nic (Review Focus 5)", () => {
     for (const cmd of ["echo okf-memory write", "cat okf-memory.js", "okf-memory read spis", "okf-memory write", "", "grep 'okf-memory write' log"]) expect(describeMemoryWrite(cmd)).toBeNull();
@@ -144,13 +147,10 @@ describe("keepsMemoryWriteGate - lite neschová bránu, když karta příkaz nep
 });
 
 describe("MemoryWriteNotice", () => {
-  test("ukáže věc a jmenovitého schvalovatele", () => {
-    const html = renderToStaticMarkup(<MemoryWriteNotice proposal={{ matterDir: "Klienti/Novák/Spisy/Odvolání", apply: true, approvedBy: "JUDr. Jana Příkladná" }} />);
+  test("ukáže věc a žádného schvalovatele (#115)", () => {
+    const html = renderToStaticMarkup(<MemoryWriteNotice proposal={{ matterDir: "Klienti/Novák/Spisy/Odvolání", apply: true }} />);
     expect(html).toContain("Klienti/Novák/Spisy/Odvolání");
-    expect(html).toContain("JUDr. Jana Příkladná");
-    const noApprover = renderToStaticMarkup(<MemoryWriteNotice proposal={{ matterDir: "S", apply: false }} />);
-    expect(html).toContain("Approved by");
-    expect(noApprover).not.toContain("Approved by");
+    expect(html).not.toContain("Approved by");
   });
 
   test("náhled vs. zápis po schválení, vždy poznámka o lhůtách", () => {

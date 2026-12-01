@@ -3,7 +3,9 @@
  * permission requestu, aby se v lite zobrazila srozumitelná karta místo
  * syrového shellu. Vrací proposal jen když je celý příkaz PŘESNĚ jedno
  * volání `[node|bun] <cesta k okf-memory> write <spis> [--file …]
- * [--reason …] [--apply] [--approve-as …]` - nic jiného vedle toho.
+ * [--reason …] [--apply] [--if-revision …]` - nic jiného vedle toho.
+ * `--approve-as` CLI od koord. #115 odmítá (jméno v argumentu není schválení),
+ * proto s ním karta nevznikne a zůstane syrový příkaz.
  * Cokoli jiné vrací `null` (karta se nezobrazí, panel beze změny):
  * zmínka v jiném příkazu, jiný podpříkaz, chybějící spis (Review Focus 5);
  * jakýkoli znak mimo doslovný výčet (operátory, expanze, glob, složené závorky,
@@ -26,7 +28,6 @@ export type MemoryWriteProposal = {
   file?: string;
   reason?: string;
   apply: boolean;
-  approvedBy?: string;
 };
 
 /**
@@ -129,12 +130,11 @@ export function describeMemoryWrite(command: string): MemoryWriteProposal | null
     let file: string | undefined;
     let reason: string | undefined;
     let apply = false;
-    let approvedBy: string | undefined;
     const seen = new Set<string>();
     for (; i < tokens.length; i++) {
       const tok = tokens[i];
       if (tok === "--apply") { apply = true; continue; }
-      if (tok === "--file" || tok === "--reason" || tok === "--approve-as" || tok === "--if-revision") {
+      if (tok === "--file" || tok === "--reason" || tok === "--if-revision") {
         const value = tokens[++i];
         if (value === undefined || value.startsWith("--")) return null; // flag bez hodnoty
         // Opakovaný flag: CLI bere první výskyt, karta by ukázala jiný - nikdy nehádat.
@@ -142,14 +142,13 @@ export function describeMemoryWrite(command: string): MemoryWriteProposal | null
         seen.add(tok);
         if (tok === "--file") file = value;
         else if (tok === "--reason") reason = value;
-        else if (tok === "--approve-as") approvedBy = value;
         // --if-revision: cíl úpravy, hodnota se jen spotřebuje, do karty nepatří
         continue;
       }
       return null; // neznámý/přebytečný token - příkaz dělá i něco jiného, nikdy nehádat
     }
 
-    return { matterDir, file, reason, apply, approvedBy };
+    return { matterDir, file, reason, apply };
   } catch {
     return null;
   }

@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseRecord, serializeRecord } from "../src/record.ts";
 import { runCli } from "../src/cli.ts";
+import { runAsHost } from "./host-write.ts";
 import { newRecord, findOfficeDir, MEMORY_DIR, OFFICE_DIR, CONFIG_FILE } from "../src/index.ts";
 import type { OkfRecord } from "../src/record.ts";
 
@@ -50,13 +51,7 @@ test("authority round-trip zachová prameň", () => {
 
 // --- brána zápisu (Task 4) -------------------------------------------------
 
-const POVERENIE = [
-  "standing_authorization: JUDr. Vojtěch Říha, Ph.D.",
-  "granted_at: 2026-09-19",
-  "expires_at: 2026-12-31",
-  "scope: [L1, L3]",
-  "reason: agentné vedenie spisov",
-].join("\n") + "\n";
+const POVERENIE = "# Kancelária bez trvalého poverenia: od koord. #115 zápis do L1/L3 schvaľuje hostiteľ (host-write.ts).\n";
 
 const D = "2026-09-19";
 
@@ -88,7 +83,7 @@ test("authority bez source se nezapíše", () => {
     timeline: [{ date: D, text: "založené" }],
     verified_at: D,
   });
-  const r = runCli(["write", dir, "--file", navrh(dir, p), "--reason", "test", "--apply"]);
+  const r = runAsHost(["write", dir, "--file", navrh(dir, p), "--reason", "test", "--apply"]);
   assert.notEqual(r.code, 0, r.out);
   assert.match(r.out, /L3_SOURCE_MISSING/);
   const office = findOfficeDir(dir);
@@ -107,7 +102,7 @@ test("authority se source projde a validate mlčí", () => {
     verified_via: "mcp:slv",
     verified_at: D,
   });
-  const w = runCli(["write", dir, "--file", navrh(dir, p), "--reason", "test", "--apply"]);
+  const w = runAsHost(["write", dir, "--file", navrh(dir, p), "--reason", "test", "--apply"]);
   assert.equal(w.code, 0, w.out);
   const v = runCli(["validate", dir]);
   assert.equal(v.code, 0, v.out);
@@ -122,7 +117,7 @@ test("subjekt bez source je warning, ne error", () => {
     timeline: [{ date: D, text: "založené" }],
     role: "counterparty",
   });
-  const w = runCli(["write", dir, "--file", navrh(dir, s), "--reason", "test", "--apply"]);
+  const w = runAsHost(["write", dir, "--file", navrh(dir, s), "--reason", "test", "--apply"]);
   assert.equal(w.code, 0, w.out);
   const v = runCli(["validate", dir]);
   assert.equal(v.code, 0, v.out);
@@ -134,7 +129,7 @@ for (const field of ["source", "verified_via", "verified_at"] as const) {
     const dir = spis();
     const proposal = { ...parseRecord(AUTHORITY), [field]: undefined };
     const file = navrh(dir, proposal);
-    const result = runCli(["write", dir, "--file", file, "--reason", "kontrola", "--approve-as", "Tester"]);
+    const result = runAsHost(["write", dir, "--file", file, "--reason", "kontrola", "--approve-as", "Tester"]);
     assert.equal(result.code, 1, result.out);
     assert.match(result.out, /L3_SOURCE_MISSING/);
     assert.ok(result.out.includes(field));

@@ -14,18 +14,13 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCli } from "../src/cli.ts";
+import { runAsHost } from "./host-write.ts";
 import { serializeRecord, parseRecord } from "../src/record.ts";
 import { newRecord, findOfficeDir, MEMORY_DIR, OFFICE_DIR, CONFIG_FILE } from "../src/index.ts";
 import type { OkfRecord } from "../src/record.ts";
 import type { RecordType } from "../src/schema.ts";
 
-const POVERENIE = [
-  "standing_authorization: JUDr. Vojtěch Říha, Ph.D.",
-  "granted_at: 2026-09-02",
-  "expires_at: 2026-12-31",
-  "scope: [L1, L3]",
-  "reason: agentné vedenie spisov",
-].join("\n") + "\n";
+const POVERENIE = "# Kancelária bez trvalého poverenia: od koord. #115 zápis do L1/L3 schvaľuje hostiteľ (host-write.ts).\n";
 
 const D = "2026-09-02";
 
@@ -47,7 +42,7 @@ function spis(meno: string): string {
 function zapis(dir: string, r: OkfRecord, dovod: string): OkfRecord {
   const navrh = join(dir, `navrh-${r.id}.md`);
   writeFileSync(navrh, serializeRecord(r));
-  const res = runCli(["write", dir, "--file", navrh, "--reason", dovod, "--apply"]);
+  const res = runAsHost(["write", dir, "--file", navrh, "--reason", dovod, "--apply"]);
   assert.equal(res.code, 0, res.out);
   // L1/L3 smerujú do kancelárie — hľadá sa v spise, potom v kancelárii.
   const kde = [dir, findOfficeDir(dir)].filter((x): x is string => !!x)
@@ -224,7 +219,7 @@ test("vec 7 — pramen L3: overenie a ucinnost sa zapisu", () => {
 
 // --- 8. poučenie do praxe -------------------------------------------------
 
-test("vec 8 — poucenie L1: zapise sa pod poverenim aj s auditom", () => {
+test("vec 8 — poucenie L1: zapise sa so schvalenim hostitela aj s auditom", () => {
   const dir = spis("Stavby Morava s.r.o.");
   const r = zapis(dir, newRecord({
     ...zaklad("L-001", "lesson", "Doručenku sťahovať hneď", "prílohy z DS expirujú"),
@@ -232,7 +227,7 @@ test("vec 8 — poucenie L1: zapise sa pod poverenim aj s auditom", () => {
   }), "poučenie z veci");
 
   assert.equal(r.layer, "L1");
-  assert.match(r.timeline.at(-1)?.text ?? "", /trvalé poverenie/);
+  assert.match(r.timeline.at(-1)?.text ?? "", /schválil JUDr\. Vojtěch Říha/);
   assert.equal(r.timeline.length, 2, "pôvodná história musí zostať");
 });
 
