@@ -26,7 +26,7 @@ function decodeBase64(encoded: string | undefined, what: string): Uint8Array {
   if (encoded === undefined || encoded === "") {
     return fail({ kind: "malformed_response", message: `Response has no ${what}` });
   }
-  return new Uint8Array(Buffer.from(encoded, "base64"));
+  return Buffer.from(encoded, "base64");
 }
 
 export type OwnerInfo = { id: DataBoxId | null; name: string | null; type: string | null };
@@ -187,7 +187,8 @@ function buildFile(file: OutgoingFile, index: number): string {
   if (!MIME_TOKEN.test(file.mimeType)) return invalid(`Invalid MIME type for "${name}"`);
   if (file.bytes.byteLength === 0) return invalid(`File "${name}" is empty`);
   const metaType = index === 0 ? "main" : "enclosure";
-  const content = Buffer.from(file.bytes).toString("base64");
+  // A view over the caller's bytes; Buffer.from(Uint8Array) would copy the whole attachment first.
+  const content = Buffer.from(file.bytes.buffer, file.bytes.byteOffset, file.bytes.byteLength).toString("base64");
   return (
     `<v20:dmFile dmMimeType="${xmlText(file.mimeType)}" dmFileMetaType="${metaType}" dmFileDescr="${xmlText(name)}">` +
     `<v20:dmEncodedContent>${content}</v20:dmEncodedContent></v20:dmFile>`

@@ -185,6 +185,12 @@ describe("parseZfo", () => {
     expect(parsed.files.map((f) => f.bytes.byteLength)).toEqual([1_500_000]);
   });
 
+  test("reads a ZFO handed over as a view into a larger buffer", () => {
+    const zfo = largeZfo(messageXml(file("view.pdf", "in-view")));
+    const view = Buffer.concat([Buffer.from([1, 2, 3]), zfo, Buffer.from([4])]).subarray(3, 3 + zfo.byteLength);
+    expect(parseZfo(view).files.map((f) => Buffer.from(f.bytes).toString())).toEqual(["in-view"]);
+  });
+
   test("rejects input that is not CMS", () => {
     for (const bytes of [new TextEncoder().encode("<xml/>"), new Uint8Array(), new Uint8Array([0x30, 0x03, 0x02, 0x01, 0x05])]) {
       try {

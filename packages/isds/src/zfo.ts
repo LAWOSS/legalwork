@@ -28,12 +28,8 @@ const SIGNED_DATA_OID = "1.2.840.113549.1.7.2";
 // content split into small chunks. The transport already caps a response at MAX_RESPONSE_BYTES.
 const BER_LIMITS = { maxContentLength: MAX_RESPONSE_BYTES, maxNodes: 1_000_000 };
 
-function arrayBufferOf(bytes: Uint8Array): ArrayBuffer {
-  return new Uint8Array(bytes).buffer;
-}
-
 function unwrapCms(bytes: Uint8Array): Uint8Array {
-  const parsed = asn1js.fromBER(arrayBufferOf(bytes), BER_LIMITS);
+  const parsed = asn1js.fromBER(bytes, BER_LIMITS);
   if (parsed.offset === -1) return fail({ kind: "not_cms" });
   let contentInfo: ContentInfo;
   let signedData: SignedData;
@@ -62,7 +58,7 @@ function readFiles(containers: readonly (XmlNode | undefined)[]): Pick<ParsedZfo
       unreadableFiles.push(safeAttachmentName(original, index));
       return;
     }
-    decoded.push({ original, mimeType: field(node, "dmMimeType") ?? null, bytes: new Uint8Array(Buffer.from(encoded, "base64")) });
+    decoded.push({ original, mimeType: field(node, "dmMimeType") ?? null, bytes: Buffer.from(encoded, "base64") });
   });
   const names = dedupeNames(decoded.map((file, index) => safeAttachmentName(file.original, index)));
   const files = decoded.map((file, index) => ({
