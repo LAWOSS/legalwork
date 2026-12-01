@@ -42,6 +42,9 @@ export const NATIVE_STRINGS = {
     "publicTarget": "Target",
     "publicContext": "Complete serialized system and message context to be sent",
     "changeQuestion": "Allow this workspace change?",
+    "dataBoxTitle": "Send a data message", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxQuestion": "Send this data message? It cannot be taken back.", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxSend": "Send", // 🟡 LAWOSS: datové schránky (isds.send)
     "source": "Source",
     "host": "Host",
     "connected": "Connected app (agent or remote connection)",
@@ -124,6 +127,9 @@ export const NATIVE_STRINGS = {
     "publicTarget": "Cíl",
     "publicContext": "Úplný serializovaný systémový a zprávový kontext, který bude odeslán",
     "changeQuestion": "Povolit tuto změnu pracovního prostoru?",
+    "dataBoxTitle": "Odeslání datové zprávy", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxQuestion": "Odeslat tuto datovou zprávu? Odeslání nelze vzít zpět.", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxSend": "Odeslat", // 🟡 LAWOSS: datové schránky (isds.send)
     "source": "Zdroj",
     "host": "Hostitel",
     "connected": "Připojená aplikace (agent nebo vzdálené spojení)",
@@ -206,6 +212,9 @@ export const NATIVE_STRINGS = {
     "publicTarget": "Cieľ",
     "publicContext": "Úplný serializovaný systémový a správový kontext, ktorý sa odošle",
     "changeQuestion": "Povoliť túto zmenu pracovného priestoru?",
+    "dataBoxTitle": "Odoslanie dátovej správy", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxQuestion": "Odoslať túto dátovú správu? Odoslanie sa nedá vziať späť.", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxSend": "Odoslať", // 🟡 LAWOSS: datové schránky (isds.send)
     "source": "Zdroj",
     "host": "Hostiteľ",
     "connected": "Pripojená aplikácia (agent alebo vzdialené spojenie)",
@@ -288,6 +297,9 @@ export const NATIVE_STRINGS = {
     "publicTarget": "Ziel",
     "publicContext": "Vollständiger serialisierter System- und Nachrichtenkontext, der gesendet wird",
     "changeQuestion": "Diese Änderung des Arbeitsbereichs erlauben?",
+    "dataBoxTitle": "Datennachricht senden", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxQuestion": "Diese Datennachricht senden? Das Senden lässt sich nicht zurücknehmen.", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxSend": "Senden", // 🟡 LAWOSS: datové schránky (isds.send)
     "source": "Quelle",
     "host": "Host",
     "connected": "Verbundene App (Agent oder Fernverbindung)",
@@ -369,6 +381,20 @@ export function nativeCopy(locale = "en", app = "LAWOSS") {
   const strings = NATIVE_STRINGS[normalizeUiLocale(locale) ?? "en"];
   return Object.fromEntries(Object.entries(strings).map(([key, value]) => [key, value.replaceAll("{app}", app)]));
 }
+/** 🟡 LAWOSS: which native approval a request is shown as; anything unlisted is an ordinary workspace change. */
+const APPROVAL_KINDS = { "ai.public.synthetic": "public", "isds.send": "dataBox" };
+const APPROVAL_COPY = {
+  public: { title: "publicTitle", message: "publicQuestion", allow: "allow" },
+  dataBox: { title: "dataBoxTitle", message: "dataBoxQuestion", allow: "dataBoxSend" },
+  change: { title: "approvalTitle", message: "changeQuestion", allow: "allow" },
+};
+export const approvalKind = action => APPROVAL_KINDS[action] ?? "change";
+/** Title, question and confirm label of a known approval kind in this locale; `null` for a caller-titled review. */
+export function approvalCopy(copy, kind) {
+  const keys = Object.hasOwn(APPROVAL_COPY, kind) ? APPROVAL_COPY[kind] : null;
+  return keys && { title: copy[keys.title], message: copy[keys.message], allow: copy[keys.allow] };
+}
+
 /** Presentation mirrors resolved renderer state; it never changes policy or approval decisions. */
 export function createNativeLocaleState(fallback = () => "en") {
   const windows = new WeakMap();
