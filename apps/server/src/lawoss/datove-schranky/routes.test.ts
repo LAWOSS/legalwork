@@ -97,14 +97,18 @@ test("messages are listed by direction and a search needs a criterion", async ()
   expect(found.json).toMatchObject({ boxes: [{ id: "soud001", name: "Okresní soud Syntetický" }], truncated: false });
 });
 
-test("a password ISDS starts refusing later marks the box, and a working call clears the mark", async () => {
+test("an expired password marks the box and stops further sign-ins until a new password is saved", async () => {
   const h = await start();
   const id = await connectedBox(h);
+  const list = () => h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy`, { actor: COLLABORATOR });
   h.isds.failNext("listMessages:received", { kind: "password_expired", message: "Platnost hesla vypršela" });
-  expect(await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy`, { actor: COLLABORATOR })).toMatchObject({ status: 422, json: { code: "data_box_password_expired" } });
+  expect(await list()).toMatchObject({ status: 422, json: { code: "data_box_password_expired" } });
   expect(await h.call("GET", "/lawoss/datove-schranky")).toMatchObject({ json: { accounts: [{ credentialState: "password_expired" }] } });
-  await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy`, { actor: COLLABORATOR });
-  expect(await h.call("GET", "/lawoss/datove-schranky")).toMatchObject({ json: { accounts: [{ credentialState: "ok" }] } });
+  const asked = h.isds.calls.length;
+  expect(await list()).toMatchObject({ status: 422, json: { code: "data_box_credentials_rejected" } });
+  expect(h.isds.calls.length).toBe(asked);
+  expect(await h.call("PATCH", `/lawoss/datove-schranky/${id}`, { body: { password: PASSWORD } })).toMatchObject({ status: 200, json: { account: { credentialState: "ok" } } });
+  expect(await list()).toMatchObject({ status: 200 });
 });
 
 test("a box whose password ISDS rejected is not signed in to again until a new password is saved", async () => {
