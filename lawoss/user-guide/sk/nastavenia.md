@@ -35,4 +35,6 @@ Agent pracuje v priečinku klienta a v jeho [pripojených priečinkoch](klienti-
 
 Na karte **Aktualizácie** zvoľte **Skontrolovať teraz**. Pripravenú verziu nainštalujete tlačidlom **Nainštalovať a reštartovať**; aktívne úlohy sa tým prerušia. **Kontrolovať automaticky** hľadá nové verzie na pozadí. V časti **Kanál vydaní** je **Stabilný** (plne otestované vydania) a **Alfa** (najnovšie zmeny, môžu byť menej vyladené), ak ho vaša zostava ponúka.
 
+V alfe pre pozvaných testerov sa appka zatiaľ neaktualizuje sama. O novej alfe vám pošleme e-mail a stiahnete ju z osobného odkazu v pozvánke. Aktualizácie priamo v appke pripravujeme, zapneme ich po notarizácii a podpise inštalátorov.
+
 Súvisí: [AI a modely](ai-a-modely.md), [Integrácie](integracie.md), [Riešenie problémov](riesenie-problemov.md).

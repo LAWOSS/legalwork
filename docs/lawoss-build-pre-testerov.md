@@ -143,7 +143,7 @@ uv --no-config run --no-project lawoss/testing/tester/signature_samples.py --out
 
 ## 6. Aktualizácie
 
-Appka vám môže sama ponúknuť novú alfu. Ponuku zatiaľ nepotvrdzujte. Novú alfu nainštalujte až vtedy, keď ju oznámime v Telegram skupine testerov LAWOSS. Otvorte znova svoj osobný odkaz z pozvánky a pred stiahnutím skontrolujte, že ponúka oznámenú verziu pre váš systém.
+Appka sa zatiaľ neaktualizuje sama. O novej alfe vám pošleme e-mail. Potom otvorte znova svoj osobný odkaz z pozvánky a pred stiahnutím skontrolujte, že ponúka oznámenú verziu pre váš systém. Ak by appka predsa ponúkla aktualizáciu na karte **Aktualizácie**, nepotvrdzujte ju. Aktualizácie priamo v appke pripravujeme, zapneme ich po notarizácii a podpise inštalátorov.
 
 ## 7. Kam hlásiť chyby
 

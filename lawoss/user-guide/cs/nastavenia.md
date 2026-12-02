@@ -35,4 +35,6 @@ Agent pracuje ve složce klienta a v jeho [připojených složkách](klienti-a-p
 
 Na kartě **Aktualizace** zvolte **Zkontrolovat nyní**. Připravenou verzi nainstalujete tlačítkem **Nainstalovat a restartovat**; aktivní úlohy se tím přeruší. **Kontrolovat automaticky** hledá nové verze na pozadí. V části **Kanál vydání** je **Stabilní** (plně otestovaná vydání) a **Alfa** (nejnovější změny, mohou být méně vyladěné), pokud ho vaše sestava nabízí.
 
+V alfě pro pozvané testery se aplikace zatím neaktualizuje sama. O nové alfě vám pošleme e-mail a stáhnete ji z osobního odkazu v pozvánce. Aktualizace přímo v aplikaci připravujeme, zapneme je po notarizaci a podpisu instalátorů.
+
 Související: [AI a modely](ai-a-modely.md), [Integrace](integracie.md), [Řešení problémů](riesenie-problemov.md).
