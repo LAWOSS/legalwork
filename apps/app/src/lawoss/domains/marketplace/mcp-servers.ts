@@ -12,6 +12,7 @@ const SERVER_PLUGINS: Readonly<Record<string, string>> = {
   kataster_sk: "kataster-sk",
   orsr: "orsr",
   judikaty: "judikaty",
+  nssud_sk: "nssud-sk",
   kalkulacky: "kalkulacky",
   ruz: "ruz",
   rpo: "rpo",

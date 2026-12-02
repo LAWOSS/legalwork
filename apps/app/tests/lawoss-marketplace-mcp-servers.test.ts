@@ -21,6 +21,7 @@ describe("MCP servery doplnkov z LAWOSS Marketplace", () => {
   test("nástroj `<server>_<nástroj>` patrí najdlhšiemu zhodnému serveru", () => {
     expect(marketplaceToolConnector("rpo_rpo_search", "sk")?.plugin).toBe("rpo");
     expect(marketplaceToolConnector("kataster_sk_kataster_status", "sk")?.plugin).toBe("kataster-sk");
+    expect(marketplaceToolConnector("nssud_sk_search_decisions", "sk")?.title).toBe("Najvyšší správny súd SR");
     expect(marketplaceToolConnector("cz_eu-registry_lookup", "sk")?.plugin).toBe("cz-agents");
     expect(marketplaceToolConnector("ruzovy_get", "sk")).toBeNull();
     expect(marketplaceToolConnector("slovlex", "sk")).toBeNull();
