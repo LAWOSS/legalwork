@@ -1,7 +1,7 @@
 import { dedupeNames, safeAttachmentName } from "./attachments.js";
 import { fail } from "./errors.js";
 import { type DeliveryEvent, type MessageEnvelope, readEnvelope, readEvents } from "./model.js";
-import { type XmlNode, childNode, childNodes, field, isNode, parseXml } from "./xml.js";
+import { type XmlNode, childNode, childNodes, decodeXmlBase64, field, isNode, parseXml } from "./xml.js";
 
 export type ZfoFile = {
   name: string;
@@ -120,12 +120,12 @@ function readFiles(containers: readonly (XmlNode | undefined)[]): Pick<ParsedZfo
   const unreadableFiles: string[] = [];
   nodes.forEach((node, index) => {
     const original = field(node, "dmFileDescr") ?? null;
-    const encoded = field(node, "dmEncodedContent");
-    if (encoded === undefined || encoded === "") {
+    const bytes = decodeXmlBase64(field(node, "dmEncodedContent"));
+    if (bytes === null) {
       unreadableFiles.push(safeAttachmentName(original, index));
       return;
     }
-    decoded.push({ original, mimeType: field(node, "dmMimeType") ?? null, bytes: Buffer.from(encoded, "base64") });
+    decoded.push({ original, mimeType: field(node, "dmMimeType") ?? null, bytes });
   });
   const names = dedupeNames(decoded.map((file, index) => safeAttachmentName(file.original, index)));
   const files = decoded.map((file, index) => ({

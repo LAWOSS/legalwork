@@ -233,6 +233,13 @@ describe("downloads", () => {
     expect(grown).toBeLessThan(400 * 1024 * 1024);
   });
 
+  test("rejects incomplete or damaged signature data from a successful SOAP response", async () => {
+    for (const encoded of ["SGVsbG8", "SGVs!G8=", "SGVs=bG8", "QQ==AAAA", "Q===", "QR=="]) {
+      const { client } = clientFor(() => ok(soapOk("GetSignedDeliveryInfo", `<p:dmSignature>${encoded}</p:dmSignature>`)));
+      expect((await failureOf(() => client.downloadSignedDeliveryInfo(messageId("42")))).kind).toBe("malformed_response");
+    }
+  });
+
   test("a response without a signature is malformed", async () => {
     const { client } = clientFor(() => ok(soapOk("SignedMessageDownload", "")));
     expect((await failureOf(() => client.downloadSignedMessage(messageId("42"), "received"))).kind).toBe("malformed_response");

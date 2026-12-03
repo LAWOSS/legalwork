@@ -53,6 +53,23 @@ export function parseXml(text: string): XmlNode {
   return fail({ kind: "malformed_response", message: "Response is not valid XML" });
 }
 
+/** xsd:base64Binary allows XML whitespace. Node's decoder alone silently discards damaged input. */
+export function decodeXmlBase64(value: string | undefined): Uint8Array | null {
+  if (!value) return null;
+  const encoded = value.replace(/[ \t\n\r]+/g, "");
+  if (!encoded.length || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return null;
+
+  // In the final quartet any bits beyond the last complete byte must be zero.
+  const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
+  if (padding) {
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const lastDigit = alphabet.indexOf(encoded.charAt(encoded.length - padding - 1));
+    const unusedBits = padding === 2 ? 0b1111 : 0b11;
+    if ((lastDigit & unusedBits) !== 0) return null;
+  }
+  return Buffer.from(encoded, "base64");
+}
+
 export function escapeXml(value: string): string {
   return value
     .replace(/&/g, "&amp;")

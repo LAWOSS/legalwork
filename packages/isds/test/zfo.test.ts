@@ -147,6 +147,15 @@ describe("parseZfo", () => {
     expect(parsed.files[0]?.originalName).toBe("../../evil.pdf");
   });
 
+  test("reports a damaged attachment and extracts the adjacent line-wrapped attachment intact", async () => {
+    const attachment = (name: string, encoded: string) =>
+      `<p:dmFile dmFileDescr="${name}"><p:dmEncodedContent>${encoded}</p:dmEncodedContent></p:dmFile>`;
+    const xml = messageXml(attachment("damaged.pdf", "SGVs!G8=") + attachment("letter.txt", "aG Vs\r\n bG8="));
+    const parsed = parseZfo(await signedZfo(xml));
+    expect(parsed.unreadableFiles).toEqual(["damaged.pdf"]);
+    expect(parsed.files.map(f => [f.name, Buffer.from(f.bytes).toString()])).toEqual([["letter.txt", "hello"]]);
+  });
+
   test("handles a single file and reports files without content", async () => {
     const xml = messageXml(file("one.pdf", "x") + `<p:dmFile dmFileDescr="empty.pdf" dmMimeType="application/pdf"/>`);
     const parsed = parseZfo(await signedZfo(xml));

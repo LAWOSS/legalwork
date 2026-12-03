@@ -5,7 +5,7 @@ import { type DataBoxId, type MessageId, isDataBoxId, parseMessageId } from "./i
 import { type MessageEnvelope, readEnvelope } from "./model.js";
 import { element, nil } from "./soap.js";
 import { hasUnsafeText } from "./text.js";
-import { type XmlNode, childNode, childNodes, field, fieldFrom, xmlText } from "./xml.js";
+import { type XmlNode, childNode, childNodes, decodeXmlBase64, field, fieldFrom, xmlText } from "./xml.js";
 
 export type Call = (operation: OperationName, innerXml: string) => Promise<XmlNode>;
 
@@ -22,11 +22,9 @@ function requireMessageId(id: MessageId): string {
   return parseMessageId(id) === null ? invalid("Invalid message id") : id;
 }
 
-function decodeBase64(encoded: string | undefined, what: string): Uint8Array {
-  if (encoded === undefined || encoded === "") {
-    return fail({ kind: "malformed_response", message: `Response has no ${what}` });
-  }
-  return Buffer.from(encoded, "base64");
+function signedBytes(response: XmlNode): Uint8Array {
+  return decodeXmlBase64(field(response, "dmSignature")) ??
+    fail({ kind: "malformed_response", message: "Response has no valid dmSignature" });
 }
 
 export type OwnerInfo = { id: DataBoxId | null; name: string | null; type: string | null };
@@ -87,12 +85,12 @@ export async function listMessages(call: Call, input: ListMessagesInput): Promis
 export async function downloadSignedMessage(call: Call, id: MessageId, direction: Direction): Promise<Uint8Array> {
   const operation = direction === "received" ? "SignedMessageDownload" : "SignedSentMessageDownload";
   const result = await call(operation, element("dmID", requireMessageId(id)));
-  return decodeBase64(field(result, "dmSignature"), "dmSignature");
+  return signedBytes(result);
 }
 
 export async function downloadSignedDeliveryInfo(call: Call, id: MessageId): Promise<Uint8Array> {
   const result = await call("GetSignedDeliveryInfo", element("dmID", requireMessageId(id)));
-  return decodeBase64(field(result, "dmSignature"), "dmSignature");
+  return signedBytes(result);
 }
 
 export async function markDownloaded(call: Call, id: MessageId): Promise<void> {
