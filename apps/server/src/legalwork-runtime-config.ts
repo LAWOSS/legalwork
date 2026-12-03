@@ -349,6 +349,9 @@ export async function buildLegalworkRuntimeSettings(
     if (policies.slice().reverse().find(rule => rule.action === "provider.use" && permissionPatternMatches(resource, rule.resource))?.effect !== "deny")
       policies.push({ action: "provider.use", resource, effect: "deny" });
   }
+  // Resolve plugin selection before starting bundle reads so Promise.all owns every rejection immediately.
+  const loadDataBoxTools = config && await hasDataBoxAccounts(config);
+  const allowCustomPlugins = !config || (await appliedOrgPolicy(config, "plugins.allowCustom"))?.value !== false;
   const result = {
     ...runtimeEngineConfiguration(runtimeConfig),
     permissions: permission,
@@ -424,13 +427,13 @@ export async function buildLegalworkRuntimeSettings(
       // LAWOSS: čítanie pamäte spisu bez shellu a bez karty (lawoss/matter-memory.ts).
       bundledPluginSpec(legalworkPluginPath("lawoss-memory-tools"), config),
       // LAWOSS: nástroje datových schránok len s pripojenou schránkou (lawoss/datove-schranky/store.ts).
-      ...(config && await hasDataBoxAccounts(config) ? [bundledPluginSpec(legalworkPluginPath("lawoss-datove-schranky-tools"), config)] : []),
+      ...(loadDataBoxTools ? [bundledPluginSpec(legalworkPluginPath("lawoss-datove-schranky-tools"), config)] : []),
       // LAWOSS: wiki sa v alfe nenačíta (spec 0017 S1, lawoss/hidden-upstream-tools.ts).
       ...(LAWOSS_LOAD_WIKI_TOOLS ? [bundledPluginSpec(legalworkWikiToolsPluginPath(), config)] : []),
       ...(!LAWOSS_LOAD_WIKI_TOOLS ? [bundledPluginSpec(lawossViewToolsPluginPath(), config)] : []),
       bundledPluginSpec(legalworkOrgPolicyGuardPluginPath(), config),
       // The member's own plugins, unless the firm allows none.
-      ...(config && (await appliedOrgPolicy(config, "plugins.allowCustom"))?.value === false ? [] : runtimePluginList(runtimeConfig)),
+      ...(allowCustomPlugins ? runtimePluginList(runtimeConfig) : []),
       ...(config?.agentSandboxEnabled ? [bundledPluginSpec(legalworkSandboxPluginPath(), config)] : []),
     ])).filter((item, index, list) => list.indexOf(item) === index),
     policies,

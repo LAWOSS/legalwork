@@ -177,7 +177,9 @@ test("sending a data message is asked in the interface language with its own tit
     paths: ["/klient/Spisy/2026-001/04_Vystupy/zaloba.pdf"],
   };
   const seen = [];
-  for (const [locale, response] of [["cs", 1], ["sk", 0], ["en", 1]]) {
+  for (const { locale, response } of [
+    { locale: "cs", response: 1 }, { locale: "sk", response: 0 }, { locale: "en", response: 1 },
+  ]) {
     const window = hostWindow();
     const handler = createHostApprovalHandler({
       getWindow: () => window, getLocale: () => locale,
