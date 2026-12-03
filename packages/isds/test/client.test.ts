@@ -101,12 +101,12 @@ describe("error mapping", () => {
     });
   });
 
-  test("a SOAP Fault is an isds error", async () => {
+  test("a SOAP Fault is distinct from an ISDS application status", async () => {
     const fault =
       `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault>` +
       `<faultcode>soap:Server</faultcode><faultstring>Internal failure</faultstring></soap:Fault></soap:Body></soap:Envelope>`;
     const { client } = clientFor(() => ({ status: 500, body: fault }));
-    expect(await failureOf(() => client.ownerInfo())).toEqual({ kind: "isds", code: "soap:Server", message: "Internal failure" });
+    expect(await failureOf(() => client.ownerInfo())).toEqual({ kind: "soap_fault", code: "soap:Server", message: "Internal failure" });
   });
 
   test("garbage bodies are malformed responses", async () => {

@@ -62,6 +62,7 @@ export function createDataBoxStore(config: ServerConfig, options: { clientFor?: 
     const current = accounts[index];
     if (!current) throw missing();
     const updated = next(current);
+    if (updated === current) return publicAccount(current);
     await write(accounts.map((account, position) => position === index ? updated : account));
     return publicAccount(updated);
   });
@@ -95,7 +96,7 @@ export function createDataBoxStore(config: ServerConfig, options: { clientFor?: 
         if (accounts.length >= MAX_ACCOUNTS) throw new ApiError(409, "data_box_account_limit", `At most ${MAX_ACCOUNTS} data boxes can be connected.`);
         const account: StoredDataBoxAccount = {
           id: newId(), label: input.label, environment: input.environment, username: input.username, password: input.password, ...owner,
-          allowSend: false, passwordSavedAt: now().toISOString(), credentialState: "ok",
+          allowSend: false, passwordSavedAt: now().toISOString(), passwordRevision: 0, credentialState: "ok",
         };
         await write([...accounts, account]);
         return publicAccount(account);
@@ -112,7 +113,7 @@ export function createDataBoxStore(config: ServerConfig, options: { clientFor?: 
         ...current,
         ...(patch.label === undefined ? {} : { label: patch.label }),
         ...(patch.allowSend === undefined ? {} : { allowSend: patch.allowSend }),
-        ...(password === undefined ? {} : { password, passwordSavedAt: now().toISOString(), credentialState: "ok" as const }),
+        ...(password === undefined ? {} : { password, passwordSavedAt: now().toISOString(), passwordRevision: current.passwordRevision + 1, credentialState: "ok" as const }),
       }));
     },
     async remove(id) {
@@ -133,13 +134,14 @@ export function createDataBoxStore(config: ServerConfig, options: { clientFor?: 
       }
       const client = clientFor({ environment: account.environment, username: account.username, password: account.password });
       try {
-        const result = await work(client, publicAccount(account));
-        if (account.credentialState !== "ok") await change(id, (current) => ({ ...current, credentialState: "ok" })).catch(() => undefined);
-        return result;
+        return await work(client, publicAccount(account));
       } catch (caught) {
         const error = explained(caught, account, now());
         const state = credentialStateOf(error);
-        if (state !== null && state !== account.credentialState) await change(id, (current) => ({ ...current, credentialState: state })).catch(() => undefined);
+        if (state !== null) {
+          await change(id, (current) => current.passwordRevision === account.passwordRevision && current.credentialState === "ok"
+            ? { ...current, credentialState: state } : current).catch(() => undefined);
+        }
         throw error;
       }
     },

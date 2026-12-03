@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { t, type Language } from "@/i18n";
 import { useLocale } from "@/i18n/use-locale";
+import { ConfirmModal } from "@/react-app/design-system/modals/confirm-modal";
 import { Surface } from "@/react-app/design-system/surface";
 
 import {
@@ -32,6 +33,7 @@ function BoxRow({ box, locale, now, busy, onToggleSend, onRemove, onPassword }: 
   onToggleSend: (allow: boolean) => void; onRemove: () => void; onPassword: (password: string) => void;
 }) {
   const [password, setPassword] = useState("");
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const needsPassword = passwordHint(box, now) !== null;
   return (
     <li className="space-y-3 rounded-[var(--lw-radius-xl)] border border-dls-border p-4" data-lawoss-data-box={box.ownDbId}>
@@ -44,8 +46,14 @@ function BoxRow({ box, locale, now, busy, onToggleSend, onRemove, onPassword }: 
           </div>
           <p className="mt-1 text-xs text-dls-secondary">{box.ownName ? `${box.ownName} · ` : ""}{t("lawoss.datove_schranky.box_id", { lng: locale, id: box.ownDbId })} · {box.username}</p>
         </div>
-        <Button variant="outline" size="sm" disabled={busy} onClick={onRemove}>{t("lawoss.datove_schranky.remove", locale)}</Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirmDisconnect(true)}>{t("lawoss.datove_schranky.remove", locale)}</Button>
       </div>
+      {confirmDisconnect && <ConfirmModal open variant="danger" pending={busy}
+        title={t("lawoss.datove_schranky.remove_title", { lng: locale, name: box.label, id: box.ownDbId })}
+        message={t("lawoss.datove_schranky.remove_detail", locale)}
+        confirmLabel={t("lawoss.datove_schranky.remove", locale)} cancelLabel={t("common.cancel", locale)}
+        onCancel={() => setConfirmDisconnect(false)}
+        onConfirm={() => { setConfirmDisconnect(false); onRemove(); }} />}
       <PasswordHintLine box={box} locale={locale} now={now} />
       {needsPassword && <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); onPassword(password); setPassword(""); }}>
         <div className="min-w-48 flex-1 space-y-1.5">

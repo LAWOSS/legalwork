@@ -28,7 +28,8 @@ export type ServerAnswer = { ok: true; data: unknown } | { ok: false; status: nu
 const refusal = z.object({ code: z.string().optional(), message: z.string().optional(), details: z.unknown().optional() });
 
 export async function dataBoxRequest(context: OpenCodeContext, client: ChatClient, method: "GET" | "POST", suffix: string, options: { body?: unknown; timeoutMs?: number } = {}): Promise<ServerAnswer> {
-  const timeout = AbortSignal.timeout(options.timeoutMs ?? 60_000);
+  // An operation can wait for a native sign-in decision and a separate send decision.
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 30 * 60_000);
   const response = await fetch(`${serverUrl()}/workspace/${encodeURIComponent(client.id)}/datove-schranky${suffix}`, {
     method,
     headers: { ...await workspaceToolHeaders(context), ...(options.body === undefined ? {} : { "Content-Type": "application/json" }) },

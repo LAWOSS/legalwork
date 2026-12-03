@@ -139,14 +139,15 @@ export function fakeIsds(): FakeIsds {
 }
 
 export type NativeAnswer = "allow" | "deny";
+type DialogAnswer = NativeAnswer | (() => Promise<NativeAnswer>);
 
 export type Harness = {
   root: string; clientDir: string; config: ServerConfig; isds: FakeIsds; approvals: ApprovalService;
   /** Native dialogs shown so far (the request the host would display). */
   dialogs: Array<{ action: string; summary: string; description?: string; paths: string[] }>;
   /** What the lawyer answers next; a function may change files before answering. */
-  answer: { next: NativeAnswer | (() => Promise<NativeAnswer>) };
-  call(method: string, path: string, options?: { body?: unknown; actor?: Actor }): Promise<{ status: number; json: unknown; text: string }>;
+  answer: { next: DialogAnswer; signIn: DialogAnswer };
+  call(method: string, path: string, options?: { body?: unknown; actor?: Actor; signal?: AbortSignal }): Promise<{ status: number; json: unknown; text: string }>;
   dispose(): Promise<void>;
 };
 
@@ -162,10 +163,11 @@ export async function harness(options: { approvalTimeoutMs?: number } = {}): Pro
   await mkdir(clientDir, { recursive: true });
   const workspace: WorkspaceInfo = { id: "ws_ds", name: "Klient", path: clientDir, preset: "starter", workspaceType: "local" };
   const dialogs: Harness["dialogs"] = [];
-  const answer: Harness["answer"] = { next: "deny" };
+  const answer: Harness["answer"] = { next: "deny", signIn: "deny" };
   const approvals = new ApprovalService({ mode: "auto", timeoutMs: options.approvalTimeoutMs ?? 5_000 }, async (request) => {
     dialogs.push({ action: request.action, summary: request.summary, ...(request.description ? { description: request.description } : {}), paths: request.paths });
-    return typeof answer.next === "function" ? answer.next() : answer.next;
+    const reply = request.action === "isds.signIn" ? answer.signIn : answer.next;
+    return typeof reply === "function" ? reply() : reply;
   });
   const isds = fakeIsds();
   const routes: Route[] = [];
@@ -189,7 +191,7 @@ export async function harness(options: { approvalTimeoutMs?: number } = {}): Pro
       if (!matched) throw new Error(`No route ${method} ${url.pathname}`);
       const actor = options.actor ?? HOST;
       if (matched.auth === "host-token" && actor.type !== "host") return { status: 401, json: { code: "unauthorized" }, text: "" };
-      const request = new Request(url, { method, ...(options.body === undefined ? {} : { body: JSON.stringify(options.body), headers: { "content-type": "application/json" } }) });
+      const request = new Request(url, { method, signal: options.signal, ...(options.body === undefined ? {} : { body: JSON.stringify(options.body), headers: { "content-type": "application/json" } }) });
       const context = { request, url, params: matched.params, config, approvals, actor };
       try {
         // The data box handlers read only these fields of the request context.

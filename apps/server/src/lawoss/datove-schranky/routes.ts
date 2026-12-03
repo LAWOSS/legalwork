@@ -12,10 +12,12 @@ import { createConcurrencyLimiter } from "../concurrency-limiter.js";
 import { createHostDecisionPort, type HostDecisionPort } from "../host-decision.js";
 import { asApiError } from "./errors.js";
 import { importMessage } from "./import.js";
+import { plain } from "./matter.js";
+import { confirmSignIn } from "./sign-in.js";
 import type { DataBoxInfo, MessageEnvelope } from "./isds-runtime.js";
 import {
   accountIdSchema, addAccountSchema, agentAccount, DIRECTION, findQuerySchema, importBodySchema, listMessagesQuerySchema, messageIdSchema,
-  sendBodySchema, updateAccountSchema,
+  sendBodySchema, updateAccountSchema, type DataBoxAccount,
 } from "./model.js";
 import { sendDataMessage, sendResponse } from "./send.js";
 import { createDataBoxStore, type DataBoxStore, type IsdsClientFactory } from "./store.js";
@@ -80,6 +82,9 @@ export function registerDataBoxRoutes(options: {
   };
   const box = (ctx: RequestContext) => parsed(accountIdSchema, ctx.params.box);
 
+  const signIn = (ctx: RequestContext, workspace: WorkspaceInfo, account: DataBoxAccount, purpose: string) =>
+    confirmSignIn({ host, workspaceId: workspace.id, account, currentAccount: () => store.get(account.id), purpose, signal: ctx.request.signal });
+
   const settings = "/lawoss/datove-schranky";
   route("GET", settings, "host-token", async () => jsonResponse({ accounts: await store.list() }));
   route("POST", settings, "host-token", async (ctx) => {
@@ -102,20 +107,29 @@ export function registerDataBoxRoutes(options: {
     return jsonResponse({ accounts: (await store.list()).map(agentAccount) });
   });
   route("GET", `${scoped}/:box/zpravy`, "client", async (ctx) => {
-    await workspaceOf(ctx);
+    const workspace = await workspaceOf(ctx);
     const input = parsed(listMessagesQuerySchema, query(ctx));
-    const page = await store.use(box(ctx), (client) => client.listMessages({
-      direction: DIRECTION[input.smer], offset: input.offset, limit: input.limit,
-      ...(input.od ? { from: input.od } : {}), ...(input.do ? { to: input.do } : {}),
-    }));
+    const page = await store.use(box(ctx), async (client, account) => {
+      const direction = input.smer === "prijate" ? "přijaté" : "odeslané";
+      const range = [input.od && `od ${input.od}`, input.do && `do ${input.do}`].filter(Boolean).join(" ");
+      await signIn(ctx, workspace, account, `Vypsat ${direction} zprávy${range ? " " + range : ""} (přeskočit ${input.offset}, nejvýše ${input.limit}).`);
+      return client.listMessages({
+        direction: DIRECTION[input.smer], offset: input.offset, limit: input.limit,
+        ...(input.od ? { from: input.od } : {}), ...(input.do ? { to: input.do } : {}),
+      });
+    });
     return jsonResponse({ messages: page.messages.map(messageRow), nextOffset: page.nextOffset });
   });
   route("GET", `${scoped}/:box/hledat`, "client", async (ctx) => {
-    await workspaceOf(ctx);
+    const workspace = await workspaceOf(ctx);
     const input = parsed(findQuerySchema, query(ctx));
-    const found = await store.use(box(ctx), (client) => client.findDataBox({
-      ...(input.dbId ? { dbId: input.dbId } : {}), ...(input.ic ? { ic: input.ic } : {}), ...(input.nazev ? { name: input.nazev } : {}),
-    }));
+    const found = await store.use(box(ctx), async (client, account) => {
+      const criteria = [input.dbId && `ID ${input.dbId}`, input.ic && `IČO ${input.ic}`, input.nazev && `název „${plain(input.nazev)}“`].filter(Boolean);
+      await signIn(ctx, workspace, account, `Vyhledat datovou schránku: ${criteria.join(", ")}.`);
+      return client.findDataBox({
+        ...(input.dbId ? { dbId: input.dbId } : {}), ...(input.ic ? { ic: input.ic } : {}), ...(input.nazev ? { name: input.nazev } : {}),
+      });
+    });
     return jsonResponse({ boxes: found.slice(0, MAX_FOUND).map(boxRow), truncated: found.length > MAX_FOUND });
   });
   route("POST", `${scoped}/:box/zpravy/:message/import`, "client", async (ctx) => {
@@ -125,15 +139,26 @@ export function registerDataBoxRoutes(options: {
     const messageId = parsed(messageIdSchema, ctx.params.message);
     return jsonResponse(await oneAtATime(() => store.use(box(ctx), (client, account) => importMessage({
       client, account, root: workspace.path, matter: input.spis, messageId, direction: DIRECTION[input.smer],
+      confirmSignIn: (matter) => signIn(ctx, workspace, account, `Importovat ${input.smer === "prijate" ? "přijatou" : "odeslanou"} zprávu ${messageId} do složky „${plain(matter || ".")}“.`),
     }))));
   });
   route("POST", `${scoped}/:box/odeslat`, "client", async (ctx) => {
-    options.ensureWritable(config);
-    const workspace = await workspaceOf(ctx);
-    const input = parsed(sendBodySchema, await body(ctx));
-    const id = box(ctx);
-    return jsonResponse(sendResponse(await sendAlone(() => store.use(id, (client, account) => sendDataMessage({
-      host, client, account, currentAccount: () => store.get(id), workspace: { id: workspace.id, path: workspace.path }, signal: ctx.request.signal,
-    }, input)))));
+    let dispatched = false;
+    try {
+      options.ensureWritable(config);
+      const workspace = await workspaceOf(ctx);
+      const input = parsed(sendBodySchema, await body(ctx));
+      const id = box(ctx);
+      const outcome = await sendAlone(() => store.use(id, (client, account) => sendDataMessage({
+        host, client, account, currentAccount: () => store.get(id), workspace, signal: ctx.request.signal,
+        onDispatch: () => { dispatched = true; },
+      }, input)));
+      return jsonResponse(sendResponse(outcome));
+    } catch (error) {
+      const failure = asApiError(error);
+      if (dispatched || !(failure instanceof ApiError)) throw failure;
+      const details = typeof failure.details === "object" && failure.details !== null ? failure.details : {};
+      throw new ApiError(failure.status, failure.code, failure.message, { ...details, delivery: "not_sent" });
+    }
   });
 }

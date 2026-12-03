@@ -8,7 +8,7 @@ import { connectedBox, deliveryZfo, harness, matter, messageZfo, type Harness } 
 
 const open: Harness[] = [];
 afterEach(async () => { for (const h of open.splice(0)) { await h.dispose(); await rm(h.root, { recursive: true, force: true }); } });
-async function start() { const h = await harness(); open.push(h); return h; }
+async function start() { const h = await harness(); h.answer.signIn = "allow"; open.push(h); return h; }
 const COLLABORATOR: Actor = { type: "remote", scope: "collaborator" };
 const importPath = (box: string, id: string) => `/workspace/ws_ds/datove-schranky/${box}/zpravy/${id}/import`;
 
@@ -40,7 +40,9 @@ test("importing the same message again changes nothing and returns the existing 
   await h.call("POST", importPath(box, "9001"), { actor: COLLABORATOR, body: { spis } });
   const registerBefore = await readFile(join(h.clientDir, spis, "VSTUPY.md"), "utf8");
   const downloadsBefore = h.isds.calls.filter((call) => call.startsWith("downloadSignedMessage")).length;
+  h.answer.signIn = "deny";
   const again = await h.call("POST", importPath(box, "9001"), { actor: COLLABORATOR, body: { spis } });
+  expect(h.dialogs.map((dialog) => dialog.action)).toEqual(["isds.signIn"]);
   expect(again.json).toEqual({ status: "already_imported", inputId: "IN-001", register: "Spisy/2026-001/VSTUPY.md" });
   expect(await readFile(join(h.clientDir, spis, "VSTUPY.md"), "utf8")).toBe(registerBefore);
   expect(await readdir(join(h.clientDir, spis, "00_K_zarazeni"))).toEqual(["IN-001"]);

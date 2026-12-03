@@ -45,6 +45,9 @@ export const NATIVE_STRINGS = {
     "dataBoxTitle": "Send a data message", // 🟡 LAWOSS: datové schránky (isds.send)
     "dataBoxQuestion": "Send this data message? It cannot be taken back.", // 🟡 LAWOSS: datové schránky (isds.send)
     "dataBoxSend": "Send", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxSignInTitle": "Sign in to a data box",
+    "dataBoxSignInQuestion": "Sign in for this operation? Signing in can deliver waiting messages and start deadlines.",
+    "dataBoxSignIn": "Sign in",
     "source": "Source",
     "host": "Host",
     "connected": "Connected app (agent or remote connection)",
@@ -130,6 +133,9 @@ export const NATIVE_STRINGS = {
     "dataBoxTitle": "Odeslání datové zprávy", // 🟡 LAWOSS: datové schránky (isds.send)
     "dataBoxQuestion": "Odeslat tuto datovou zprávu? Odeslání nelze vzít zpět.", // 🟡 LAWOSS: datové schránky (isds.send)
     "dataBoxSend": "Odeslat", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxSignInTitle": "Přihlášení do datové schránky",
+    "dataBoxSignInQuestion": "Přihlásit se pro tento úkon? Přihlášením se mohou doručit čekající zprávy a začít běžet lhůty.",
+    "dataBoxSignIn": "Přihlásit se",
     "source": "Zdroj",
     "host": "Hostitel",
     "connected": "Připojená aplikace (agent nebo vzdálené spojení)",
@@ -215,6 +221,9 @@ export const NATIVE_STRINGS = {
     "dataBoxTitle": "Odoslanie dátovej správy", // 🟡 LAWOSS: datové schránky (isds.send)
     "dataBoxQuestion": "Odoslať túto dátovú správu? Odoslanie sa nedá vziať späť.", // 🟡 LAWOSS: datové schránky (isds.send)
     "dataBoxSend": "Odoslať", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxSignInTitle": "Prihlásenie do dátovej schránky",
+    "dataBoxSignInQuestion": "Prihlásiť sa pre tento úkon? Prihlásením sa môžu doručiť čakajúce správy a začať plynúť lehoty.",
+    "dataBoxSignIn": "Prihlásiť sa",
     "source": "Zdroj",
     "host": "Hostiteľ",
     "connected": "Pripojená aplikácia (agent alebo vzdialené spojenie)",
@@ -300,6 +309,9 @@ export const NATIVE_STRINGS = {
     "dataBoxTitle": "Datennachricht senden", // 🟡 LAWOSS: datové schránky (isds.send)
     "dataBoxQuestion": "Diese Datennachricht senden? Das Senden lässt sich nicht zurücknehmen.", // 🟡 LAWOSS: datové schránky (isds.send)
     "dataBoxSend": "Senden", // 🟡 LAWOSS: datové schránky (isds.send)
+    "dataBoxSignInTitle": "Bei der Datenbox anmelden",
+    "dataBoxSignInQuestion": "Für diesen Vorgang anmelden? Durch die Anmeldung können wartende Nachrichten zugestellt werden und Fristen beginnen.",
+    "dataBoxSignIn": "Anmelden",
     "source": "Quelle",
     "host": "Host",
     "connected": "Verbundene App (Agent oder Fernverbindung)",
@@ -382,9 +394,10 @@ export function nativeCopy(locale = "en", app = "LAWOSS") {
   return Object.fromEntries(Object.entries(strings).map(([key, value]) => [key, value.replaceAll("{app}", app)]));
 }
 /** 🟡 LAWOSS: which native approval a request is shown as; anything unlisted is an ordinary workspace change. */
-const APPROVAL_KINDS = { "ai.public.synthetic": "public", "isds.send": "dataBox" };
+const APPROVAL_KINDS = { "ai.public.synthetic": "public", "isds.send": "dataBox", "isds.signIn": "dataBoxSignIn" };
 const APPROVAL_COPY = {
   public: { title: "publicTitle", message: "publicQuestion", allow: "allow" },
+  dataBoxSignIn: { title: "dataBoxSignInTitle", message: "dataBoxSignInQuestion", allow: "dataBoxSignIn" },
   dataBox: { title: "dataBoxTitle", message: "dataBoxQuestion", allow: "dataBoxSend" },
   change: { title: "approvalTitle", message: "changeQuestion", allow: "allow" },
 };

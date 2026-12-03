@@ -13,16 +13,16 @@ const restore: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const undo of restore.splice(0).reverse()) await undo(); });
 
 /** A stand-in for the LAWOSS server: records what the tools ask and answers as `reply` says. */
-function server(reply: (seen: Seen) => Response | undefined = () => undefined, boxes: unknown[] = [BOX]) {
+function server(reply: (seen: Seen, disconnect: () => void) => Response | undefined = () => undefined, boxes: unknown[] = [BOX]) {
   const seen: Seen[] = [];
   const oldUrl = process.env.LEGALWORK_SERVER_URL, oldToken = wikiAgentSecret();
-  const listener = Bun.serve({ port: 0, async fetch(request) {
+  const listener = Bun.serve({ port: 0, async fetch(request, server) {
     const url = new URL(request.url);
     if (request.headers.get("x-legalwork-wiki-agent-token") !== "fixture-token" || request.headers.get("x-legalwork-wiki-agent-session") !== "ses_ds") return new Response("no chat credential", { status: 401 });
     if (url.pathname === "/workspaces") return Response.json({ items: [{ id: "practice", path: "/synthetic" }, { id: "client", path: "/synthetic/K1" }] });
     const entry = { method: request.method, path: url.pathname, search: url.search, body: request.method === "POST" ? await request.json() : null };
     seen.push(entry);
-    return reply(entry) ?? (url.pathname === "/workspace/client/datove-schranky" ? Response.json({ accounts: boxes }) : Response.json({ ok: true }));
+    return reply(entry, () => { void server.stop(true); }) ?? (url.pathname === "/workspace/client/datove-schranky" ? Response.json({ accounts: boxes }) : Response.json({ ok: true }));
   } });
   process.env.LEGALWORK_SERVER_URL = listener.url.origin;
   adoptWikiAgentSecret("fixture-token");
@@ -114,7 +114,7 @@ test("with several boxes the tool asks which one instead of guessing", async () 
 });
 
 test("a declined, stale or failed send comes back as text that forbids a retry, and an unconfirmed one says it may have left", async () => {
-  let answer: Response = Response.json({ code: "data_box_send_denied", message: "The lawyer did not approve sending this message. Nothing was sent." }, { status: 403 });
+  let answer: Response = Response.json({ code: "data_box_send_denied", message: "The lawyer did not approve sending this message. Nothing was sent.", details: { delivery: "not_sent" } }, { status: 403 });
   server((entry) => entry.path.endsWith("/odeslat") ? answer.clone() : undefined);
   const plugin = await lawossNativePlugin(DataBoxTools, context);
   const input = { prijemce: "soud001", vec: "Žaloba", prilohy: ["zaloba.pdf"] };
@@ -124,10 +124,39 @@ test("a declined, stale or failed send comes back as text that forbids a retry, 
   expect(denied.maybeSent).toBeUndefined();
   answer = Response.json({ code: "data_box_network", message: "The data box service could not be reached in time.", details: { kind: "network", delivery: "unknown" } }, { status: 503 });
   const unknown = JSON.parse(await plugin.tool.lawoss_ds_odeslat!.execute(input, context));
-  expect(unknown).toMatchObject({ sent: false, maybeSent: true });
+  expect(unknown).toMatchObject({ state: "unknown", maybeSent: true });
+  expect(unknown.sent).toBeUndefined();
   expect(unknown.note).toContain("check Sent messages");
   answer = Response.json({ state: "sent", messageId: "7001", record: { note: "05_Komunikace/DS-odeslano-7001.md", signedCopy: null, problem: null } });
   expect(JSON.parse(await plugin.tool.lawoss_ds_odeslat!.execute(input, context))).toMatchObject({ state: "sent", messageId: "7001" });
+});
+
+test("a missing or malformed send receipt requires reconciliation and never replays the POST", async () => {
+  const answers = [
+    new Response("Bad gateway", { status: 502 }),
+    Response.json({ code: "internal_error", message: "Operation interrupted" }, { status: 500 }),
+    new Response(""),
+    Response.json({ state: "sent", messageId: "invalid", record: { note: null, signedCopy: null, problem: null } }),
+    Response.json({ state: "sent", messageId: "7001" }),
+  ];
+  const seen = server((request, disconnect) => {
+    if (!request.path.endsWith("/odeslat")) return;
+    const answer = answers.shift();
+    if (answer) return answer;
+    disconnect();
+    return new Response();
+  });
+  const plugin = await lawossNativePlugin(DataBoxTools, context);
+  const attempts = answers.length + 1;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const result = JSON.parse(await plugin.tool.lawoss_ds_odeslat!.execute({ prijemce: "soud001", vec: "Test", prilohy: ["zaloba.pdf"] }, context));
+    expect(result).toMatchObject({ state: "unknown", maybeSent: true });
+    expect(result.sent).toBeUndefined();
+    expect(result.note).toContain("check Sent messages");
+    expect(result.note).toContain("Do not send again");
+    expect(seen.filter((request) => request.path.endsWith("/odeslat"))).toHaveLength(attempt);
+    if (attempt === attempts) expect(result.code).toBe("send_response_unavailable");
+  }
 });
 
 test("lawoss_integrations names the connected data boxes next to the registers, and stays as it was without any", async () => {

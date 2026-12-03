@@ -13,6 +13,7 @@ import { basename, join, relative, resolve } from "node:path";
 import { ApiError } from "../../errors.js";
 import { isSensitiveWorkspacePath, resolveWorkspaceFilePath } from "../filesystem-boundary.js";
 import type { HostDecisionPort, HostDecisionReceipt } from "../host-decision.js";
+import { confirmSignIn } from "./sign-in.js";
 import { isdsApiError } from "./errors.js";
 import {
   IsdsFailure, MAX_MESSAGE_BYTES, attachmentFormat, safeAttachmentName, type IsdsClient, type IsdsFailureDetail, type MessageId,
@@ -188,6 +189,7 @@ export type SendDependencies = {
   workspace: { id: string; path: string };
   now?: () => Date;
   signal?: AbortSignal;
+  onDispatch?: () => void;
 };
 
 export async function sendDataMessage(deps: SendDependencies, body: SendBody): Promise<SendOutcome> {
@@ -202,7 +204,12 @@ export async function sendDataMessage(deps: SendDependencies, body: SendBody): P
     },
     flags: { personalDelivery: body.doVlastnichRukou },
   };
-  const message: PreparedMessage = { ...envelope, recipientName: await recipientName(client, body), attachments: await prepareAttachments(workspace.path, body.prilohy) };
+  const attachments = await prepareAttachments(workspace.path, body.prilohy);
+  await confirmSignIn({
+    ...deps, workspaceId: workspace.id,
+    purpose: `Ověřit příjemce ${body.prijemce} pro připravovanou zprávu „${plain(body.vec)}“. Odeslání potvrdíte samostatně.`,
+  });
+  const message: PreparedMessage = { ...envelope, recipientName: await recipientName(client, body), attachments };
   const bindingHash = sendBindingHash(message);
   const trail: SendPhase[] = ["prepared"];
 
@@ -228,9 +235,11 @@ export async function sendDataMessage(deps: SendDependencies, body: SendBody): P
   const files = await approvedFiles(message.attachments);
   if (!files) { advance(trail, "awaiting_host_decision", "stale"); return { trail, phase: "stale" }; }
 
+  if (deps.signal?.aborted) throw refused("host_decision_unavailable", "The send was cancelled before dispatch.", 409);
   advance(trail, "awaiting_host_decision", "sending");
   let id: MessageId;
   try {
+    deps.onDispatch?.();
     id = await client.createMessage({
       recipient: message.recipient, annotation: message.annotation,
       files,

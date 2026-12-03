@@ -13,6 +13,7 @@ const ISDS_FAILURES: { readonly [Kind in IsdsFailureDetail["kind"]]: Mapping } =
   not_found: { status: 404, code: "data_box_not_found", message: "The data box or message was not found." },
   http: { status: 502, code: "data_box_http", message: "The data box service answered with an HTTP error." },
   isds: { status: 502, code: "data_box_isds", message: "The data box service refused the request." },
+  soap_fault: { status: 502, code: "data_box_isds", message: "The data box service returned a SOAP fault while processing the request." },
   network: { status: 503, code: "data_box_network", message: "The data box service could not be reached in time." },
   malformed_response: { status: 502, code: "data_box_malformed_response", message: "The data box service sent an answer that could not be read." },
   too_large: { status: 413, code: "data_box_too_large", message: "The message is larger than this app accepts. Large-volume messages are not supported." },
@@ -22,7 +23,7 @@ const ISDS_FAILURES: { readonly [Kind in IsdsFailureDetail["kind"]]: Mapping } =
 };
 
 function supplement(detail: IsdsFailureDetail): string {
-  if (detail.kind === "isds") return ` (${detail.code}: ${detail.message})`;
+  if (detail.kind === "isds" || detail.kind === "soap_fault") return ` (${detail.code}: ${detail.message})`;
   if (detail.kind === "invalid_input") return ` ${detail.message}`;
   if (detail.kind === "http") return ` (${detail.status})`;
   return "";

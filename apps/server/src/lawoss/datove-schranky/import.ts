@@ -104,7 +104,7 @@ async function alreadyImported(matter: Matter, zfoName: string): Promise<DataBox
 }
 
 export async function importMessage(input: {
-  client: IsdsClient; account: DataBoxAccount; root: string; matter: string; messageId: MessageId; direction: Direction; now?: Date;
+  client: IsdsClient; account: DataBoxAccount; root: string; matter: string; messageId: MessageId; direction: Direction; confirmSignIn: (matter: string) => Promise<void>; now?: Date;
 }): Promise<DataBoxImport> {
   const { client, account, messageId, direction } = input;
   const matter = await resolveMatter(input.root, input.matter);
@@ -113,6 +113,7 @@ export async function importMessage(input: {
   const known = await alreadyImported(matter, zfoName);
   if (known) return known;
 
+  await input.confirmSignIn(matter.shown);
   const zfo = await client.downloadSignedMessage(messageId, direction);
   const parsed = parseZfo(zfo);
   if (parsed.envelope.id !== messageId) throw new ApiError(502, "data_box_malformed_response", "The data box service returned a different message than requested.");

@@ -192,3 +192,29 @@ test("sending a data message is asked in the interface language with its own tit
   ]);
   for (const text of ["soud001 – Okresní soud Syntetický", "Věc: Žaloba o zaplacení", "zaloba.pdf", "/klient/Spisy/2026-001/04_Vystupy/zaloba.pdf"]) assert.ok(seen[0].detail.includes(text), text);
 });
+
+test("data box sign-in warns before access in each host language and defaults to denial", async () => {
+  for (const [locale, button, deadline] of [
+    ["cs", "Přihlásit se", "lhůty"], ["sk", "Prihlásiť sa", "lehoty"], ["en", "Sign in", "deadlines"], ["de", "Anmelden", "Fristen"],
+  ]) {
+    let shown = false;
+    const handler = createHostApprovalHandler({
+      getWindow: hostWindow, getLocale: () => locale,
+      showMessageBox: async (_window, options) => {
+        assert.equal(options.presentationKind, "dataBoxSignIn");
+        assert.ok(options.message.includes(deadline));
+        assert.ok(options.detail.includes("adv0001"));
+        assert.ok(options.detail.includes("9001"));
+        assert.equal(options.buttons[1], button);
+        assert.equal(options.defaultId, 0);
+        assert.equal(options.cancelId, 0);
+        shown = true;
+        return { response: 0 };
+      },
+    });
+    assert.equal(await handler({ workspaceId: "workspace", action: "isds.signIn", actor: { type: "host" },
+      summary: "Schránka: Kancelář (adv0001)", description: "Importovat přijatou zprávu 9001.", paths: [],
+    }, new AbortController().signal), "deny");
+    assert.ok(shown);
+  }
+});

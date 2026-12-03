@@ -18,6 +18,7 @@ const COLLABORATOR: Actor = { type: "remote", scope: "collaborator" };
 
 async function prepared(options: { allowSend: boolean; approvalTimeoutMs?: number }) {
   const h = await start(options.approvalTimeoutMs);
+  h.answer.signIn = "allow";
   const box = await connectedBox(h, { allowSend: options.allowSend }), spis = await matter(h);
   await mkdir(join(h.clientDir, spis, "04_Vystupy"), { recursive: true });
   await writeFile(join(h.clientDir, spis, "04_Vystupy", "zaloba.pdf"), "PDF žaloba v1");
@@ -32,6 +33,17 @@ function account(value: string) {
   return id;
 }
 const sends = (h: Harness) => h.isds.calls.filter((call) => call === "createMessage").length;
+
+test("denying sign-in in YOLO stops even the recipient lookup", async () => {
+  const { h, send } = await prepared({ allowSend: true });
+  await writeYoloMode(h.config, true);
+  h.answer.signIn = "deny";
+  h.answer.next = "allow";
+  expect(await send()).toMatchObject({ status: 403, json: { code: "data_box_sign_in_denied", details: { delivery: "not_sent" } } });
+  expect(h.dialogs.map((dialog) => dialog.action)).toEqual(["isds.signIn"]);
+  expect(h.dialogs[0]?.description).toContain("soud001");
+  expect(h.isds.calls).toEqual(["ownerInfo"]);
+});
 
 test("a box without „Povolit odesílání“ refuses before any dialog or ISDS call", async () => {
   const { h, send } = await prepared({ allowSend: false });
@@ -52,12 +64,12 @@ test("the lawyer's native „Povolit“ sends exactly once and leaves a note and
   expect(h.isds.created[0]).toMatchObject({ recipient: "soud001", annotation: "Žaloba o zaplacení", senderIdent: "2026-001", personalDelivery: false });
   expect(h.isds.created[0]?.files.map((file) => [file.name, file.mimeType, Buffer.from(file.bytes).toString("utf8")]))
     .toEqual([["zaloba.pdf", "application/pdf", "PDF žaloba v1"], ["plna-moc.pdf", "application/pdf", "PDF plná moc"]]);
-  expect(h.dialogs).toHaveLength(1);
-  expect(h.dialogs[0]).toMatchObject({ action: "isds.send", paths: [join(h.clientDir, spis, "04_Vystupy", "zaloba.pdf"), join(h.clientDir, spis, "04_Vystupy", "plna-moc.pdf")] });
-  expect(h.dialogs[0]?.summary).toContain("soud001 – Okresní soud Syntetický");
-  expect(h.dialogs[0]?.description).toContain("Věc: Žaloba o zaplacení");
-  expect(h.dialogs[0]?.description).toContain("zaloba.pdf, plna-moc.pdf");
-  expect(h.dialogs[0]?.description).toContain("Ověření příjemce se už přihlásilo do schránky „Kancelář“; přihlášení doručuje zprávy, které v ní čekají.");
+  expect(h.dialogs.map((dialog) => dialog.action)).toEqual(["isds.signIn", "isds.send"]);
+  expect(h.dialogs[1]).toMatchObject({ action: "isds.send", paths: [join(h.clientDir, spis, "04_Vystupy", "zaloba.pdf"), join(h.clientDir, spis, "04_Vystupy", "plna-moc.pdf")] });
+  expect(h.dialogs[1]?.summary).toContain("soud001 – Okresní soud Syntetický");
+  expect(h.dialogs[1]?.description).toContain("Věc: Žaloba o zaplacení");
+  expect(h.dialogs[1]?.description).toContain("zaloba.pdf, plna-moc.pdf");
+  expect(h.dialogs[1]?.description).toContain("Ověření příjemce se už přihlásilo do schránky „Kancelář“; přihlášení doručuje zprávy, které v ní čekají.");
   const folder = join(h.clientDir, spis, "05_Komunikace");
   expect((await readdir(folder)).sort()).toEqual(["DS-TEST-odeslano-7001.md", "DS-TEST-odeslano-7001.zfo"]);
   const note = await readFile(join(folder, "DS-TEST-odeslano-7001.md"), "utf8");
@@ -69,7 +81,7 @@ test("„Odmítnout“ sends nothing and records nothing", async () => {
   const { h, spis, send } = await prepared({ allowSend: true });
   h.answer.next = "deny";
   expect(await send()).toMatchObject({ status: 403, json: { code: "data_box_send_denied" } });
-  expect(h.dialogs).toHaveLength(1);
+  expect(h.dialogs.map((dialog) => dialog.action)).toEqual(["isds.signIn", "isds.send"]);
   expect(sends(h)).toBe(0);
   expect(await readdir(join(h.clientDir, spis))).not.toContain("05_Komunikace");
 });
@@ -99,7 +111,7 @@ test("a dialog nobody answers in time sends nothing", async () => {
   const { h, send } = await prepared({ allowSend: true, approvalTimeoutMs: 40 });
   h.answer.next = () => new Promise(() => {});
   expect(await send()).toMatchObject({ status: 409, json: { code: "host_decision_unavailable" } });
-  expect(h.dialogs).toHaveLength(1);
+  expect(h.dialogs.map((dialog) => dialog.action)).toEqual(["isds.signIn", "isds.send"]);
   expect(sends(h)).toBe(0);
 });
 
@@ -108,7 +120,7 @@ test("YOLO Mode does not skip the native dialog", async () => {
   await writeYoloMode(h.config, true);
   h.answer.next = "deny";
   expect(await send()).toMatchObject({ status: 403, json: { code: "data_box_send_denied" } });
-  expect(h.dialogs).toHaveLength(1);
+  expect(h.dialogs.map((dialog) => dialog.action)).toEqual(["isds.signIn", "isds.send"]);
   expect(sends(h)).toBe(0);
 });
 
@@ -129,7 +141,7 @@ test("attachments outside the client's folder, through a link, of a disallowed t
   expect(await send({ prilohy: [`${spis}/neni.pdf`] })).toMatchObject({ status: 404, json: { code: "data_box_attachment_missing" } });
   expect(await send({ prilohy: [] })).toMatchObject({ status: 400, json: { code: "data_box_input" } });
   expect(h.dialogs).toEqual([]);
-  expect(sends(h)).toBe(0);
+  expect(h.isds.calls).toEqual(["ownerInfo"]);
 });
 
 test("attachments over the 20 MB limit are refused from their sizes, before the dialog", async () => {
@@ -171,9 +183,9 @@ test("a second send while one is in progress is refused as busy, without a secon
   let release: (answer: "allow" | "deny") => void = () => {};
   h.answer.next = () => new Promise((resolve) => { release = resolve; });
   const first = send();
-  while (h.dialogs.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
-  expect(await send()).toMatchObject({ status: 409, json: { code: "data_box_send_busy" } });
-  expect(h.dialogs).toHaveLength(1);
+  while (!h.dialogs.some((dialog) => dialog.action === "isds.send")) await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(await send()).toMatchObject({ status: 409, json: { code: "data_box_send_busy", details: { delivery: "not_sent" } } });
+  expect(h.dialogs.map((dialog) => dialog.action)).toEqual(["isds.signIn", "isds.send"]);
   release("allow");
   expect(await first).toMatchObject({ json: { state: "sent" } });
   h.answer.next = "deny";
@@ -202,7 +214,7 @@ test("only the approved bytes are sent: an attachment changed after the approval
       expect(await input.readCurrentBindingHash()).toBe(input.bindingHash);
       return { id: "r1", approvalRequestId: "a1", action: input.action, bindingHash: input.bindingHash, actorRef: "native-host", decidedAt: "2026-04-01T09:00:00.000Z", decision: "allow" };
     },
-    async validateReceipt() { await writeFile(file, "PDF podvržená verze"); return true; },
+    async validateReceipt(receipt) { if (receipt.action === "isds.send") await writeFile(file, "PDF podvržená verze"); return true; },
   };
   const box = { id: account("ds-000000000001"), label: "Kancelář", environment: "test" as const, username: USERNAME, ownDbId: boxId(OWN_BOX),
     ownName: null, allowSend: true, passwordSavedAt: "2026-04-01T09:00:00.000Z", credentialState: "ok" as const };
@@ -214,11 +226,11 @@ test("only the approved bytes are sent: an attachment changed after the approval
   expect(sends(h)).toBe(0);
 });
 
-test("an unknown recipient is refused before the dialog", async () => {
+test("an unknown recipient needs sign-in consent but never reaches the final send dialog", async () => {
   const { h, send } = await prepared({ allowSend: true });
   h.answer.next = "allow";
-  expect(await send({ prijemce: "nikdo01" })).toMatchObject({ status: 404, json: { code: "data_box_recipient_not_found" } });
-  expect(h.dialogs).toEqual([]);
+  expect(await send({ prijemce: "nikdo01" })).toMatchObject({ status: 404, json: { code: "data_box_recipient_not_found", details: { delivery: "not_sent" } } });
+  expect(h.dialogs.map((dialog) => dialog.action)).toEqual(["isds.signIn"]);
 });
 
 test("a send ISDS did not confirm is not repeated and says the message may have left", async () => {
@@ -236,6 +248,14 @@ test("a send ISDS refused says nothing was sent", async () => {
   h.isds.failNext("createMessage", { kind: "isds", code: "2003", message: "Schránka příjemce je znepřístupněna" });
   const result = await send();
   expect(result).toMatchObject({ status: 502, json: { code: "data_box_isds", details: { delivery: "not_sent" } } });
+  expect(sends(h)).toBe(1);
+});
+
+test("a SOAP fault after dispatch leaves delivery unknown and never repeats CreateMessage", async () => {
+  const { h, send } = await prepared({ allowSend: true });
+  h.answer.next = "allow";
+  h.isds.failNext("createMessage", { kind: "soap_fault", code: "soap:Server", message: "Internal failure" });
+  expect(await send()).toMatchObject({ status: 502, json: { code: "data_box_isds", details: { delivery: "unknown" } } });
   expect(sends(h)).toBe(1);
 });
 
@@ -274,4 +294,3 @@ test("the send phases allow only the documented steps", () => {
   advance(trail, "prepared", "awaiting_host_decision");
   expect(trail).toEqual(["prepared", "awaiting_host_decision"]);
 });
-

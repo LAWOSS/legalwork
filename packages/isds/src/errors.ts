@@ -4,6 +4,7 @@ export type IsdsError =
   | { kind: "not_found"; message: string }
   | { kind: "http"; status: number }
   | { kind: "isds"; code: string; message: string }
+  | { kind: "soap_fault"; code: string; message: string }
   | { kind: "network"; message: string }
   | { kind: "malformed_response"; message: string }
   | { kind: "too_large"; limitBytes: number }
@@ -31,6 +32,8 @@ export function describeFailure(detail: IsdsFailureDetail): string {
       return `ISDS HTTP error ${detail.status}`;
     case "isds":
       return `ISDS error ${detail.code}: ${detail.message}`;
+    case "soap_fault":
+      return `SOAP fault ${detail.code}: ${detail.message}`;
     case "too_large":
       return `ISDS response exceeds ${detail.limitBytes} bytes`;
     case "not_cms":

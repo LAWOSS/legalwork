@@ -23,6 +23,7 @@ async function filesUnder(dir: string): Promise<string[]> {
 
 test("the data box password stays inside the server process", async () => {
   const h = await harness();
+  h.answer.signIn = "allow";
   open.push(h);
   const logged: string[] = [];
   const spies = (["log", "info", "warn", "error", "debug"] as const).map((level) => spyOn(console, level).mockImplementation((...parts: unknown[]) => { logged.push(parts.map(String).join(" ")); }));

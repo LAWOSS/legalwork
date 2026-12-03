@@ -2,13 +2,14 @@
 import { afterEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import type { Actor } from "../../types.js";
+import { writeYoloMode } from "../yolo-mode.js";
 import { IsdsFailure } from "./isds-runtime.js";
 import { createDataBoxStore } from "./store.js";
-import { connectedBox, harness, PASSWORD, USERNAME, type Harness } from "./test-support/fixtures.js";
+import { connectedBox, harness, matter, PASSWORD, USERNAME, type Harness } from "./test-support/fixtures.js";
 
 const open: Harness[] = [];
 afterEach(async () => { for (const h of open.splice(0)) { await h.dispose(); await rm(h.root, { recursive: true, force: true }); } });
-async function start() { const h = await harness(); open.push(h); return h; }
+async function start() { const h = await harness(); h.answer.signIn = "allow"; open.push(h); return h; }
 const COLLABORATOR: Actor = { type: "remote", scope: "collaborator" };
 
 test("adding a box verifies the credentials with ISDS first and stores what ownerInfo returned", async () => {
@@ -150,4 +151,53 @@ test("a stored record the vault cannot accept is an internal error, not the call
   expect(added.text).not.toContain("Zkušební");
   expect(added.text).not.toContain("ownName");
   expect(added.text).not.toContain(PASSWORD);
+});
+
+test("YOLO still needs fresh native sign-in consent for each read, search and import", async () => {
+  const h = await start();
+  const id = await connectedBox(h), spis = await matter(h);
+  await writeYoloMode(h.config, true);
+  const base = `/workspace/ws_ds/datove-schranky/${id}`;
+  const list = () => h.call("GET", `${base}/zpravy`, { actor: COLLABORATOR });
+  const search = () => h.call("GET", `${base}/hledat?dbId=soud001`, { actor: COLLABORATOR });
+  const download = () => h.call("POST", `${base}/zpravy/9001/import`, { actor: COLLABORATOR, body: { spis } });
+  h.answer.signIn = "deny";
+  expect((await h.call("GET", "/workspace/ws_ds/datove-schranky", { actor: COLLABORATOR })).status).toBe(200);
+  expect((await h.call("GET", `${base}/hledat`, { actor: COLLABORATOR })).status).toBe(400);
+  expect((await h.call("POST", `${base}/zpravy/9001/import`, { actor: COLLABORATOR, body: { spis: "chybi" } })).status).toBe(404);
+  expect(h.dialogs).toEqual([]);
+  for (const request of [list, search, download]) {
+    expect(await request()).toMatchObject({ status: 403, json: { code: "data_box_sign_in_denied" } });
+  }
+  expect(h.isds.calls).toEqual(["ownerInfo"]);
+  expect(h.dialogs.map((dialog) => dialog.action)).toEqual(["isds.signIn", "isds.signIn", "isds.signIn"]);
+  expect(h.dialogs[0]?.description).toContain("přijaté");
+  expect(h.dialogs[1]?.description).toContain("soud001");
+  expect(h.dialogs[2]?.description).toContain(spis);
+  expect(h.dialogs[2]?.description).toContain("9001");
+  h.answer.signIn = "allow";
+  expect((await list()).status).toBe(200);
+  h.answer.signIn = "deny";
+  expect((await list()).status).toBe(403);
+  expect(h.isds.calls).toEqual(["ownerInfo", "listMessages:received"]);
+});
+
+test("cancelling while native sign-in consent is pending leaves the mailbox untouched", async () => {
+  const h = await start(), id = await connectedBox(h);
+  const abort = new AbortController();
+  h.answer.signIn = async () => { abort.abort(); return "allow"; };
+  expect(await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy`, { actor: COLLABORATOR, signal: abort.signal }))
+    .toMatchObject({ status: 409, json: { code: "host_decision_unavailable" } });
+  expect(h.isds.calls).toEqual(["ownerInfo"]);
+});
+
+test("changing the selected account during review makes sign-in consent stale", async () => {
+  const h = await start(), id = await connectedBox(h);
+  h.answer.signIn = async () => {
+    await h.call("PATCH", `/lawoss/datove-schranky/${id}`, { body: { label: "Jiný název" } });
+    return "allow";
+  };
+  expect(await h.call("GET", `/workspace/ws_ds/datove-schranky/${id}/zpravy`, { actor: COLLABORATOR }))
+    .toMatchObject({ status: 409, json: { code: "host_decision_stale" } });
+  expect(h.isds.calls).toEqual(["ownerInfo"]);
 });

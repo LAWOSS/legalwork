@@ -4,8 +4,8 @@
  *
  * Čítanie, hľadanie aj odoslanie majú `save: []`: prihlásenie do schránky doručuje čakajúce zprávy (§ 17 odst. 3
  * z. č. 300/2008 Sb.), preto sa súhlas na karte enginu nedá zapamätať. Poistkou odoslania nie je karta: server pred
- * `CreateMessage` vždy otvorí natívny dialóg hostiteľa viazaný na príjemcu, vec a obsah príloh. V režime YOLO
- * karta enginu odpadne, natívny dialóg nie.
+ * prihlásením žiada natívne potvrdenie a pred `CreateMessage` aj samostatný súhlas s príjemcom, vecou a prílohami.
+ * Obe rozhodnutia vyžaduje aj v režime YOLO.
  *
  * Plugin sa načíta, len keď je pripojená aspoň jedna schránka (`legalwork-runtime-config.ts`), aby kancelária bez
  * datových schránok neplatila kontextom za päť nástrojov. Text pre model je pevný (AGENTS.md „Prompt caching“).
@@ -105,27 +105,46 @@ const findBox = reported<z.output<typeof findArgs>>(async (input, context) => {
 const importOne = reported<z.output<typeof importArgs>>(async (input, context) => {
   const client = await chatClient(context);
   const answer = await dataBoxRequest(context, client, "POST", `/${encodeURIComponent(await boxOf(context, client, input.schranka))}/zpravy/${encodeURIComponent(input.zprava)}/import`,
-    { body: { spis: chatFilePath(input.spis ?? ".", client.directory, client.path), smer: input.smer ?? "prijate" }, timeoutMs: 180_000 });
+    { body: { spis: chatFilePath(input.spis ?? ".", client.directory, client.path), smer: input.smer ?? "prijate" } });
   return answer.ok ? JSON.stringify(answer.data) : refusedText(answer, "Nothing was saved.");
 });
 
-/** The lawyer reads the native dialog for as long as needed; the server's own approval timeout ends it. */
-const SEND_TIMEOUT_MS = 30 * 60_000;
+const sentReceipt = z.object({
+  state: z.literal("sent"),
+  messageId: z.string().regex(/^\d{1,20}$/),
+  record: z.object({ note: z.string().nullable(), signedCopy: z.string().nullable(), problem: z.string().nullable() }),
+});
+const sendRefusal = z.object({ delivery: z.literal("not_sent") });
+
+function unconfirmedSend(code: string, error: string): string {
+  return JSON.stringify({ state: "unknown", maybeSent: true, code, error,
+    note: "The message may have been sent. Tell the lawyer to check Sent messages in the data box. Do not send again." });
+}
 
 const send = reported<z.output<typeof sendArgs>>(async (input, context) => {
   const client = await chatClient(context);
   const path = (value: string) => chatFilePath(value, client.directory, client.path);
-  const answer = await dataBoxRequest(context, client, "POST", `/${encodeURIComponent(await boxOf(context, client, input.schranka))}/odeslat`, { timeoutMs: SEND_TIMEOUT_MS, body: {
+  const suffix = `/${encodeURIComponent(await boxOf(context, client, input.schranka))}/odeslat`;
+  const body = {
     spis: path(input.spis ?? "."), prijemce: input.prijemce, vec: input.vec, prilohy: input.prilohy.map(path),
     ...(input.nase_spisova_znacka ? { naseSpisovaZnacka: input.nase_spisova_znacka } : {}), ...(input.nase_cislo_jednaci ? { naseCisloJednaci: input.nase_cislo_jednaci } : {}),
     ...(input.vase_spisova_znacka ? { vaseSpisovaZnacka: input.vase_spisova_znacka } : {}), ...(input.vase_cislo_jednaci ? { vaseCisloJednaci: input.vase_cislo_jednaci } : {}),
     ...(input.k_rukam ? { kRukam: input.k_rukam } : {}), ...(input.do_vlastnich_rukou === undefined ? {} : { doVlastnichRukou: input.do_vlastnich_rukou }),
-  } });
-  if (answer.ok) return JSON.stringify(answer.data);
-  const maybeSent = z.object({ delivery: z.literal("unknown") }).safeParse(answer.details).success;
-  return JSON.stringify({ sent: false, code: answer.code, error: answer.message, ...(maybeSent
-    ? { maybeSent: true, note: "The data box service did not confirm the message, so it may have been sent. Tell the lawyer to check Sent messages in the data box. Do not send again." }
-    : { note: "Nothing was sent. Tell the lawyer in one sentence why; do not send again on your own." }) });
+  };
+  let answer: ServerAnswer;
+  try {
+    answer = await dataBoxRequest(context, client, "POST", suffix, { body });
+  } catch {
+    return unconfirmedSend("send_response_unavailable", "The connection ended before LAWOSS returned a send receipt.");
+  }
+  if (answer.ok) {
+    const receipt = sentReceipt.safeParse(answer.data);
+    return receipt.success ? JSON.stringify(receipt.data) : unconfirmedSend("invalid_send_receipt", "LAWOSS returned an unreadable send receipt.");
+  }
+  if (sendRefusal.safeParse(answer.details).success) {
+    return JSON.stringify({ sent: false, code: answer.code, error: answer.message, note: "Nothing was sent. Tell the lawyer in one sentence why; do not send again on your own." });
+  }
+  return unconfirmedSend(answer.code, answer.message || `LAWOSS returned HTTP ${answer.status} without a send receipt.`);
 });
 
 export default Plugin.define({

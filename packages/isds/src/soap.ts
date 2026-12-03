@@ -35,7 +35,7 @@ export function parseResponse(operation: string, status: number, body: string): 
   const soapFault = childNode(soapBody, "Fault");
   if (soapFault !== undefined) {
     return fail({
-      kind: "isds",
+      kind: "soap_fault",
       code: field(soapFault, "faultcode") ?? "Fault",
       message: field(soapFault, "faultstring") ?? "SOAP Fault",
     });

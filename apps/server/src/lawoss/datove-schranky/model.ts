@@ -49,6 +49,7 @@ export const storedAccountSchema = z.strictObject({
   ownName: z.string().max(300).nullable(),
   allowSend: z.boolean(),
   passwordSavedAt: z.iso.datetime(),
+  passwordRevision: z.number().int().nonnegative().default(0),
   credentialState: credentialStateSchema,
 });
 export type StoredDataBoxAccount = z.output<typeof storedAccountSchema>;
@@ -57,7 +58,7 @@ export const MAX_ACCOUNTS = 20;
 export const vaultRecordSchema = z.strictObject({ version: z.literal(1), accounts: z.array(storedAccountSchema).max(MAX_ACCOUNTS) });
 export type DataBoxVaultRecord = z.output<typeof vaultRecordSchema>;
 
-export type DataBoxAccount = Omit<StoredDataBoxAccount, "password">;
+export type DataBoxAccount = Omit<StoredDataBoxAccount, "password" | "passwordRevision">;
 export type AgentDataBoxAccount = Omit<DataBoxAccount, "username" | "passwordSavedAt">;
 
 export function publicAccount(stored: StoredDataBoxAccount): DataBoxAccount {
