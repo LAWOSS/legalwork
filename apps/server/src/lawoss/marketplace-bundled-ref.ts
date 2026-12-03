@@ -1,12 +1,12 @@
 // Generované skriptom lawoss/scripts/update-marketplace-snapshot.mjs, needitovať ručne.
 // Commit pribaleného katalógu LAWOSS Marketplace (pole `ref` v apps/app/src/lawoss/domains/marketplace/marketplace-snapshot.json).
-export const BUNDLED_MARKETPLACE_REF = "83c797c8931ba32aa129eb01f44092f015136ea2";
+export const BUNDLED_MARKETPLACE_REF = "2b9445df3e35c94afa3edc15f7238b361c8e3880";
 
 // #510: pluginy pripnuté na tento commit (verzia a cesta), na ponuku aktualizácie z pribaleného katalógu.
 export const BUNDLED_MARKETPLACE_PLUGINS: ReadonlyArray<{ name: string; version: string; path: string }> = [
-  { name: "slovlex", version: "1.1.5", path: "plugins/slovlex" },
+  { name: "slovlex", version: "1.1.6", path: "plugins/slovlex" },
   { name: "orsr", version: "1.2.2", path: "plugins/orsr" },
-  { name: "judikaty", version: "1.2.11", path: "plugins/judikaty" },
+  { name: "judikaty", version: "1.3.0", path: "plugins/judikaty" },
   { name: "kalkulacky", version: "1.2.4", path: "plugins/kalkulacky" },
   { name: "ruz", version: "1.3.2", path: "plugins/ruz" },
   { name: "rpo", version: "1.2.4", path: "plugins/rpo" },
