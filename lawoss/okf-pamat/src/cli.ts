@@ -11,9 +11,9 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import {
-  readStore, readScope, fileFor, type ScopeOptions, syncProjections, ProjectionWriteError, retrofitStatusFile, ensureBrain, applyRecordWrite, standingApproval,
+  readStore, readScope, fileFor, type ScopeOptions, syncProjections, ProjectionWriteError, retrofitStatusFile, ensureBrain, applyRecordWrite,
   findOfficeDir, OFFICE_DIR,
-  jurisdictionFromCard, documentLanguageFromCard, MEMORY_DIR, statusLinkResolver, findClientDir, STATUS_FILE,
+  jurisdictionFromCard, jurisdictionFromClientCard, documentLanguageFromCard, MEMORY_DIR, statusLinkResolver, findClientDir, STATUS_FILE,
 } from "./store.ts";
 import { parseRecord, serializeRecord, recordRevision, type OkfRecord } from "./record.ts";
 import { planWrite, assertHasSource, type Approval, type WriteDiff } from "./write.ts";
@@ -23,7 +23,7 @@ import { fieldLabel, typeLabel, SCREENING_PROVISION, type Jurisdiction } from ".
 import { renderStatus, RenderConflictError, statusSkeleton } from "./render.ts";
 import type { DocumentLanguage } from "./document-language.ts";
 import { validateStore } from "./validate.ts";
-import { inspectStandingAuthorization, isExpired, readNameLeakSeverity, CONFIG_FILE } from "./config.ts";
+import { inspectStandingAuthorization, readNameLeakSeverity, CONFIG_FILE } from "./config.ts";
 
 import { readWorkspaceMemory, renderWorkspaceMemory, saveWorkspaceMemory, type WorkspaceMemorySaveRequest } from "./workspace-memory.ts";
 import { decodeText } from "./text-decode.ts";
@@ -47,11 +47,11 @@ const USAGE = [
   "  okf-memory sync     <spis> [--apply]  projekcia do _STATUS.md, index.md a log.md",
   "  okf-memory retrofit <spis> [--apply]  doplní markery do existujúcich sekcií _STATUS.md",
   "  okf-memory aml      <spis>            subjekty a stav AML preverenia",
-  "  okf-memory write    <spis> --file <záznam.md> --reason \"…\" [--apply] [--approve-as \"meno\"]",
+  "  okf-memory write    <spis> --file <záznam.md> --reason \"…\" [--apply]",
   "",
   "  Pri úprave existujúceho záznamu: --if-revision <SHA256 z read>",
-  "  --approve-as sa nevyžaduje, keď zápis kryje trvalé poverenie advokáta",
-  `  v ${OFFICE_DIR}/${CONFIG_FILE} — viď AGENTNI-ZAPISY.md`,
+  "  Zápis do L1 a L3 CLI len navrhne: schválenie advokáta sa nedá odovzdať",
+  "  argumentom ani súborom, viď AGENTNI-ZAPISY.md.",
   "  okf-memory init     <spis> [--sk|--cz] [--apply]   BRAIN.md a adresár pamäte",
   "",
   "Bez --apply sa nič nezapisuje.",
@@ -160,11 +160,14 @@ export interface RecordWriteResult extends CliResult {
 /**
  * `okf-memory write` nad textom návrhu namiesto súboru: ten istý kód pre CLI aj hostiteľa
  * (LAWOSS `lawoss_memory_write`), ktorý návrh nepíše do priečinka klienta. Bez `apply` iba náhľad.
+ *
+ * `approval` odovzdáva len hostiteľ v procese, keď schválenie získal od človeka mimo dosahu
+ * agenta (koord. #115). Z argumentov CLI ani zo súboru, ktorý vie zapísať agent, nikdy nepochádza.
  */
 export function writeRecord(
   dir: string,
   text: string,
-  { reason, approveAs, expectedRevision, apply }: { reason: string; approveAs?: string | undefined; expectedRevision?: string | undefined; apply: boolean },
+  { reason, approval, expectedRevision, apply }: { reason: string; approval?: Approval | undefined; expectedRevision?: string | undefined; apply: boolean },
 ): RecordWriteResult {
   let after: OkfRecord;
   try {
@@ -239,30 +242,21 @@ export function writeRecord(
   if (after.layer !== "L2" && !office)
     out.push(`Upozornenie: nad spisom sa nenašla kancelária (${OFFICE_DIR}/) — vrstva ${after.layer} ostáva v spise.`, "");
 
-  // Trvalé poverenie je schválenie udelené vopred písomne. Agent si ho
-  // nekonštruuje — číta ho zo súboru, ktorý napísal advokát.
-  const trvale = approveAs === undefined ? standingApproval(dir, diff) : undefined;
-  const approval: Approval | undefined =
-    approveAs !== undefined ? { by: approveAs, at: new Date().toISOString() } : trvale;
-
   if (!apply) {
     out.push(
-      !diff.requiresApproval
+      !diff.requiresApproval || approval !== undefined
         ? "dry-run: nič sa nezapísalo. Zapíš s --apply."
-        : trvale !== undefined
-          ? `dry-run: zápis do vrstvy ${diff.layer} kryje trvalé poverenie ` +
-            `(${trvale.by}). Zapíš s --apply.`
-          : `dry-run: zápis do vrstvy ${diff.layer} vyžaduje schválenie človekom. ` +
-            `Zapíš s --apply --approve-as "<meno>".`,
+        : `dry-run: zápis do vrstvy ${diff.layer} vyžaduje schválenie advokáta. ` +
+          `Agent ho cez okf-memory nezapíše. Ukáž návrh advokátovi.`,
     );
     return { ...ok(out.join("\n")), plan };
   }
 
   if (diff.requiresApproval && approval === undefined) {
     out.push(
-      `ODMIETNUTÉ: zápis do vrstvy ${diff.layer} vyžaduje --approve-as "<meno advokáta>" ` +
-        `alebo trvalé poverenie v ${OFFICE_DIR}/${CONFIG_FILE}. ` +
-        `Meno zadáva človek, agent si ho nekonštruuje sám.`,
+      `ODMIETNUTÉ: zápis do vrstvy ${diff.layer} vyžaduje schválenie advokáta a okf-memory ho nevykoná. ` +
+        `Schválenie sa nedá odovzdať argumentom ani súborom ${OFFICE_DIR}/${CONFIG_FILE}. ` +
+        `Ukáž návrh advokátovi, nezapisuj ho iným spôsobom a nepokúšaj sa o to znova.`,
     );
     return { code: 1, out: out.join("\n") };
   }
@@ -401,21 +395,18 @@ export function runCli(argv: readonly string[], options: ScopeOptions = {}): Cli
       const office = findOfficeDir(dir);
       const findings = validateStore(scope.records, { nameLeakSeverity: readNameLeakSeverity(office) });
       const problems = problemLines(scope.problems);
-      // Prepadnuté alebo chybne zapísané poverenie sa inak prejaví až tým, že
-      // agentovi prestanú prechádzať zápisy — a to vyzerá ako porucha, nie ako
-      // uplynutie lehoty či preklep v dátume.
+      // Koord. #115: trvalé poverenie sa nepoužíva, súbor s ním vie zapísať aj agent.
+      // Kto ho v konfigu má, musí sa dozvedieť, že zápisy do L1/L3 nekryje. Nečitateľný
+      // konfig sa hlási ďalej, lebo nesie aj vzor klienta a prah mien.
       const kontrola = inspectStandingAuthorization(office);
       const poverenie: string[] = [];
+      const nepouziva = "Trvalé poverenie sa nepoužíva a zápisy do L1/L3 nekryje (koord. #115).";
       if (kontrola.problem) {
+        poverenie.push(`WARNING STANDING_AUTH_INVALID ${OFFICE_DIR}/${CONFIG_FILE}: ${kontrola.problem}. ${nepouziva}`);
+      } else if (kontrola.auth) {
         poverenie.push(
-          `WARNING STANDING_AUTH_INVALID ${OFFICE_DIR}/${CONFIG_FILE}: ${kontrola.problem} — ` +
-            `poverenie neplatí a zápisy do L1/L3 vyžadujú --approve-as.`,
-        );
-      } else if (kontrola.auth && isExpired(kontrola.auth, dnes())) {
-        poverenie.push(
-          `WARNING STANDING_AUTH_EXPIRED ${OFFICE_DIR}/${CONFIG_FILE}: ` +
-            `trvalé poverenie (${kontrola.auth.by}) uplynulo ${kontrola.auth.expiresAt} — ` +
-            `zápisy do ${kontrola.auth.scope.join(", ")} znova vyžadujú --approve-as.`,
+          `WARNING STANDING_AUTH_DISABLED ${OFFICE_DIR}/${CONFIG_FILE}: ${nepouziva} ` +
+            `Schválenie advokáta sa nedá odovzdať súborom, ktorý vie zapísať aj agent.`,
         );
       }
       if (findings.length === 0 && problems.length === 0 && poverenie.length === 0) {
@@ -530,7 +521,15 @@ export function runCli(argv: readonly string[], options: ScopeOptions = {}): Cli
     case "write": {
       const file = flagValue(rest, "--file");
       const reason = flagValue(rest, "--reason");
-      const approveAs = flagValue(rest, "--approve-as");
+      // Koord. #115: meno v argumente vie napísať aj agent, schválením preto nie je.
+      if (rest.includes("--approve-as")) {
+        return {
+          code: 2,
+          out:
+            "Prepínač --approve-as sa už neprijíma: meno v argumente nie je schválenie advokáta. " +
+            "Zápis do L1 a L3 okf-memory len navrhne (spusti write bez --apply a ukáž návrh advokátovi).",
+        };
+      }
       const expectedRevision = flagValue(rest, "--if-revision");
       if (rest.includes("--if-revision") && !expectedRevision) return { code: 2, out: "Prepínač --if-revision vyžaduje SHA256 z príkazu read." };
 
@@ -539,26 +538,29 @@ export function runCli(argv: readonly string[], options: ScopeOptions = {}): Cli
       }
       if (!existsSync(file)) return { code: 2, out: `Súbor návrhu neexistuje: ${file}` };
       // Návrh z PowerShellu 5.1 býva v UTF-16 alebo s BOM.
-      return writeRecord(dir, decodeText(readFileSync(file)), { reason, approveAs, expectedRevision, apply });
+      return writeRecord(dir, decodeText(readFileSync(file)), { reason, expectedRevision, apply });
     }
 
     case "init": {
       // Jurisdikcia ide z karty veci; prepínač ju iba prebíja. Default zo
       // switcha bol v SK spisoch častý omyl (N8).
+      // Staršia karta veci bez jurisdikcie ju preberá z karty klienta, rovnako ako readStore.
       const zKarty = jurisdictionFromCard(dir);
       let language: DocumentLanguage | undefined;
-      try { language = documentLanguageFromCard(dir); }
-      catch (error) { return { code: 2, out: error instanceof Error ? error.message : String(error) }; }
-      const jurisdiction: Jurisdiction = rest.includes("--sk")
-        ? "sk"
-        : rest.includes("--cz")
-          ? "cz"
-          : (zKarty ?? "cz");
-      const zdroj = rest.includes("--sk") || rest.includes("--cz")
+      let zKlienta: Jurisdiction | undefined;
+      try {
+        language = documentLanguageFromCard(dir);
+        zKlienta = zKarty ? undefined : jurisdictionFromClientCard(dir);
+      } catch (error) { return { code: 2, out: error instanceof Error ? error.message : String(error) }; }
+      const prepinac: Jurisdiction | undefined = rest.includes("--sk") ? "sk" : rest.includes("--cz") ? "cz" : undefined;
+      const jurisdiction: Jurisdiction = prepinac ?? zKarty ?? zKlienta ?? "cz";
+      const zdroj = prepinac
         ? "prepínač"
         : zKarty
           ? "karta veci"
-          : "predvolené";
+          : zKlienta
+            ? "karta klienta"
+            : "predvolené";
       // Tichý default „cz" bol v SK spisoch častý omyl a české a slovenské
       // právo sa modeluje zvlášť. Bez výslovnej jurisdikcie sa spis nezakladá.
       if (zdroj === "predvolené") {

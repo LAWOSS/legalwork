@@ -167,7 +167,10 @@ describe("sprievodca C1: obrazovky", () => {
     expect(none).toContain(">Pripojiť poskytovateľa</button>");
     expect(none).toContain(">Pokračovať bez AI</button>");
     expect(none).toContain("AI hranice: vypnuté.");
-    expect(none).toContain("Chýba");
+    // Bez poskytovateľa je to stav, nie chyba: odznak „Nepripojené“, nie červené „Chýba“.
+    expect(none).toContain('data-tone="off"');
+    expect(none.match(/Nepripojené/g)).toHaveLength(1);
+    expect(none).not.toContain("Chýba");
     expect(none).toMatch(/<details class="lw-wiz-details"><summary>Podrobnosti o ochrane údajov<\/summary>/);
     const ready = renderToStaticMarkup(<AssistantStepView text={sk} locale="sk" model={{ state: "ready", modelLabel: "Claude Sonnet", providers: [{ id: "anthropic", name: "Anthropic" }] }} boundariesOn={true} busy={false} onOpenAiSettings={noop} onContinue={noop} />);
     expect(ready).toContain("Anthropic");
@@ -223,7 +226,8 @@ describe("sprievodca C1: obrazovky", () => {
     expect(noAi).toContain('data-lawoss-ready-primary="overview"');
     expect(noAi).toContain(">Pripojiť AI</button>");
     expect(noAi).toContain("YOLO: zmeny bez pýtania");
-    expect(noAi).toContain("Chýba");
+    expect(noAi).toContain("Nepripojené");
+    expect(noAi).not.toContain("Chýba");
   });
 });
 

@@ -2300,9 +2300,6 @@ function inspectStandingAuthorization(officeDir) {
     return { problem: "chýba scope (napr. [L1, L3])" };
   return { auth: { by, grantedAt, expiresAt, scope, reason } };
 }
-function readStandingAuthorization(officeDir) {
-  return inspectStandingAuthorization(officeDir).auth;
-}
 function readNameLeakSeverity(officeDir) {
   let kv;
   try {
@@ -2318,16 +2315,6 @@ function readNameLeakSeverity(officeDir) {
   const reason = text(kv?.get("leak_name_reason"));
   return sev === "warning" && reason !== "" ? "warning" : "error";
 }
-function isExpired(auth, today) {
-  return auth.expiresAt < today;
-}
-function covers(auth, diff, today = new Date().toISOString().slice(0, 10)) {
-  if (diff.kind === "delete")
-    return false;
-  if (isExpired(auth, today))
-    return false;
-  return auth.scope.includes(diff.layer);
-}
 
 // src/store.ts
 var INDEX_FILE = "index.md";
@@ -2337,6 +2324,7 @@ var BRAIN_FILE = "BRAIN.md";
 var STATUS_FILE = "_STATUS.md";
 var MEMORY_DIR = "memory";
 var MATTER_CARDS = ["matter.md", "spis.md", "project.md", "projekt.md"];
+var CLIENT_CARDS = ["client.md", "klient.md"];
 function assertNoLink(path, what) {
   if (lstatSync2(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
     throw new Error(`${what} je symbolický odkaz; zápis bol odmietnutý.`);
@@ -2353,26 +2341,77 @@ function jurisdictionFromCard(dir) {
   }
   return;
 }
-function documentLanguageFromCard(dir) {
-  for (const name of [...MATTER_CARDS, "client.md", "klient.md"]) {
-    const path = join2(dir, name);
-    if (!existsSync2(path))
-      continue;
-    const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(readTextFile(path))?.[1];
+function cardHeader(path) {
+  if (!existsSync2(path))
+    return;
+  return /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(readTextFile(path))?.[1];
+}
+function cardField(header, field, name) {
+  const lines = header.split(/\r?\n/).filter((line) => new RegExp(`^${field}[ \\t]*:`).test(line));
+  if (lines.length > 1)
+    throw new Error(`Duplicate ${field === "language" ? "document language" : field} in ${name}.`);
+  const line = lines[0];
+  return line === undefined ? undefined : parseFrontmatter(line).get(field);
+}
+function languageFromCards(dir, names) {
+  for (const name of names) {
+    const header = cardHeader(join2(dir, name));
     if (!header)
       continue;
-    const languageLines = header.split(/\r?\n/).filter((line) => /^language[ \t]*:/.test(line));
-    if (languageLines.length > 1)
-      throw new Error(`Duplicate document language in ${name}.`);
-    const languageLine = languageLines[0];
-    if (languageLine === undefined)
+    const value = cardField(header, "language", name);
+    if (value === undefined)
       continue;
-    const value = parseFrontmatter(languageLine).get("language");
     if (!isDocumentLanguage(value))
       throw new Error(`Unsupported document language in ${name}; use cs, sk or en.`);
     return value;
   }
   return;
+}
+var CLIENT_CARD_LEVELS = 3;
+function clientCardHeader(dir) {
+  const own = CLIENT_CARDS.map((name) => ({ dir, name }));
+  let clientDir;
+  try {
+    clientDir = findClientDir(dir, CLIENT_CARD_LEVELS);
+  } catch (error) {
+    if (!(error instanceof ConfigReadError))
+      throw error;
+  }
+  const above = clientDir ? CLIENT_CARDS.map((name) => ({ dir: clientDir, name })) : [];
+  for (const card of [...own, ...above]) {
+    const header = cardHeader(join2(card.dir, card.name));
+    if (header)
+      return { header, name: card.name };
+  }
+  return;
+}
+function jurisdictionFromClientCard(dir) {
+  const card = clientCardHeader(dir);
+  if (!card)
+    return;
+  const code = (field) => {
+    const value = cardField(card.header, field, card.name);
+    return typeof value === "string" ? value.trim().toLowerCase() : undefined;
+  };
+  const explicit = code("jurisdiction");
+  if (explicit === "cz" || explicit === "sk")
+    return explicit;
+  const country = code("country");
+  return country === "cz" || country === "sk" ? country : undefined;
+}
+function documentLanguageFromCard(dir) {
+  const own = languageFromCards(dir, [...MATTER_CARDS, ...CLIENT_CARDS]);
+  if (own)
+    return own;
+  const card = clientCardHeader(dir);
+  if (!card)
+    return;
+  const value = cardField(card.header, "language", card.name);
+  if (value === undefined)
+    return;
+  if (!isDocumentLanguage(value))
+    throw new Error(`Unsupported document language in ${card.name}; use cs, sk or en.`);
+  return value;
 }
 function hasUnparsedBody(text) {
   const lines = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, `
@@ -2454,7 +2493,7 @@ function readStore(dir) {
   let j = records[0]?.jurisdiction;
   if (!j) {
     try {
-      j = jurisdictionFromCard(dir);
+      j = jurisdictionFromCard(dir) ?? jurisdictionFromClientCard(dir);
     } catch (error) {
       problems.push({ file: dir, message: error instanceof Error ? error.message : String(error) });
     }
@@ -2475,7 +2514,6 @@ function fileFor(store, r) {
 
 class LeakBlockedError extends Error {
 }
-var STANDING = Symbol("okf.standing-authorization");
 
 class ConcurrentWriteError extends Error {
 }
@@ -2508,15 +2546,6 @@ function assertNoLeak(dir, after) {
     return;
   throw new LeakBlockedError(`Zápis záznamu ${after.id} odmietnutý — ${chyby.map((f) => f.message).join(" ")}`);
 }
-function standingApproval(dir, diff, today) {
-  const auth = readStandingAuthorization(findOfficeDir(dir));
-  if (!auth || !covers(auth, diff, today))
-    return;
-  return {
-    by: `${auth.by} (trvalé poverenie do ${auth.expiresAt})`,
-    at: new Date().toISOString()
-  };
-}
 function withRecordWriteLock(dir, action) {
   mkdirSync(dir, { recursive: true });
   const lock = join2(dir, ".okf-write.lock");
@@ -2540,7 +2569,7 @@ function applyRecordWrite(dir, diff, approval, leakScopeDir = dir) {
       throw new Error("Neplatné ID záznamu: použi písmená, číslice, pomlčku alebo podčiarkovník; ID nesmie byť cesta.");
     }
   }
-  authorize(diff, approval === STANDING ? standingApproval(dir, diff) : approval);
+  authorize(diff, approval);
   if (diff.after)
     assertNoLeak(leakScopeDir, diff.after);
   assertHasSource(diff.after);
@@ -2895,7 +2924,6 @@ function retrofitStatusFile(dir, apply) {
     writeProjection(path, text, dir);
   return inserted;
 }
-var CLIENT_CARDS = ["client.md", "klient.md"];
 var SUBJECT_CARDS = ["subject.md"];
 function findSubjectDir(matterDir) {
   const clientDir = findClientDir(matterDir);
@@ -3681,7 +3709,6 @@ function saveWorkspaceMemory(directory, request, options = {}) {
   return result;
 }
 // src/cli.ts
-var dnes = () => new Date().toISOString().slice(0, 10);
 var USAGE = [
   "okf-memory — pamäť spisu (OKF)",
   "",
@@ -3693,11 +3720,11 @@ var USAGE = [
   "  okf-memory sync     <spis> [--apply]  projekcia do _STATUS.md, index.md a log.md",
   "  okf-memory retrofit <spis> [--apply]  doplní markery do existujúcich sekcií _STATUS.md",
   "  okf-memory aml      <spis>            subjekty a stav AML preverenia",
-  '  okf-memory write    <spis> --file <záznam.md> --reason "…" [--apply] [--approve-as "meno"]',
+  '  okf-memory write    <spis> --file <záznam.md> --reason "…" [--apply]',
   "",
   "  Pri úprave existujúceho záznamu: --if-revision <SHA256 z read>",
-  "  --approve-as sa nevyžaduje, keď zápis kryje trvalé poverenie advokáta",
-  `  v ${OFFICE_DIR}/${CONFIG_FILE} — viď AGENTNI-ZAPISY.md`,
+  "  Zápis do L1 a L3 CLI len navrhne: schválenie advokáta sa nedá odovzdať",
+  "  argumentom ani súborom, viď AGENTNI-ZAPISY.md.",
   "  okf-memory init     <spis> [--sk|--cz] [--apply]   BRAIN.md a adresár pamäte",
   "",
   "Bez --apply sa nič nezapisuje."
@@ -3808,7 +3835,7 @@ function workspaceArguments(rest, save) {
     file: values.get("--file")
   };
 }
-function writeRecord(dir, text, { reason, approveAs, expectedRevision, apply }) {
+function writeRecord(dir, text, { reason, approval, expectedRevision, apply }) {
   let after;
   try {
     after = parseRecord(text);
@@ -3858,15 +3885,13 @@ function writeRecord(dir, text, { reason, approveAs, expectedRevision, apply }) 
     out.push(`Cieľ: ${OFFICE_DIR}/ — vrstva ${diff.layer} patrí kancelárii, nie spisu.`, "");
   if (after.layer !== "L2" && !office)
     out.push(`Upozornenie: nad spisom sa nenašla kancelária (${OFFICE_DIR}/) — vrstva ${after.layer} ostáva v spise.`, "");
-  const trvale = approveAs === undefined ? standingApproval(dir, diff) : undefined;
-  const approval = approveAs !== undefined ? { by: approveAs, at: new Date().toISOString() } : trvale;
   if (!apply) {
-    out.push(!diff.requiresApproval ? "dry-run: nič sa nezapísalo. Zapíš s --apply." : trvale !== undefined ? `dry-run: zápis do vrstvy ${diff.layer} kryje trvalé poverenie ` + `(${trvale.by}). Zapíš s --apply.` : `dry-run: zápis do vrstvy ${diff.layer} vyžaduje schválenie človekom. ` + `Zapíš s --apply --approve-as "<meno>".`);
+    out.push(!diff.requiresApproval || approval !== undefined ? "dry-run: nič sa nezapísalo. Zapíš s --apply." : `dry-run: zápis do vrstvy ${diff.layer} vyžaduje schválenie advokáta. ` + `Agent ho cez okf-memory nezapíše. Ukáž návrh advokátovi.`);
     return { ...ok(out.join(`
 `)), plan };
   }
   if (diff.requiresApproval && approval === undefined) {
-    out.push(`ODMIETNUTÉ: zápis do vrstvy ${diff.layer} vyžaduje --approve-as "<meno advokáta>" ` + `alebo trvalé poverenie v ${OFFICE_DIR}/${CONFIG_FILE}. ` + `Meno zadáva človek, agent si ho nekonštruuje sám.`);
+    out.push(`ODMIETNUTÉ: zápis do vrstvy ${diff.layer} vyžaduje schválenie advokáta a okf-memory ho nevykoná. ` + `Schválenie sa nedá odovzdať argumentom ani súborom ${OFFICE_DIR}/${CONFIG_FILE}. ` + `Ukáž návrh advokátovi, nezapisuj ho iným spôsobom a nepokúšaj sa o to znova.`);
     return { code: 1, out: out.join(`
 `) };
   }
@@ -4003,10 +4028,11 @@ ${serializeRecord(maskRecord(r))}`),
       const problems = problemLines(scope.problems);
       const kontrola = inspectStandingAuthorization(office);
       const poverenie = [];
+      const nepouziva = "Trvalé poverenie sa nepoužíva a zápisy do L1/L3 nekryje (koord. #115).";
       if (kontrola.problem) {
-        poverenie.push(`WARNING STANDING_AUTH_INVALID ${OFFICE_DIR}/${CONFIG_FILE}: ${kontrola.problem} — ` + `poverenie neplatí a zápisy do L1/L3 vyžadujú --approve-as.`);
-      } else if (kontrola.auth && isExpired(kontrola.auth, dnes())) {
-        poverenie.push(`WARNING STANDING_AUTH_EXPIRED ${OFFICE_DIR}/${CONFIG_FILE}: ` + `trvalé poverenie (${kontrola.auth.by}) uplynulo ${kontrola.auth.expiresAt} — ` + `zápisy do ${kontrola.auth.scope.join(", ")} znova vyžadujú --approve-as.`);
+        poverenie.push(`WARNING STANDING_AUTH_INVALID ${OFFICE_DIR}/${CONFIG_FILE}: ${kontrola.problem}. ${nepouziva}`);
+      } else if (kontrola.auth) {
+        poverenie.push(`WARNING STANDING_AUTH_DISABLED ${OFFICE_DIR}/${CONFIG_FILE}: ${nepouziva} ` + `Schválenie advokáta sa nedá odovzdať súborom, ktorý vie zapísať aj agent.`);
       }
       if (findings.length === 0 && problems.length === 0 && poverenie.length === 0) {
         return ok("OK — pamäť je konzistentná.");
@@ -4101,7 +4127,12 @@ ${serializeRecord(maskRecord(r))}`),
     case "write": {
       const file = flagValue(rest, "--file");
       const reason = flagValue(rest, "--reason");
-      const approveAs = flagValue(rest, "--approve-as");
+      if (rest.includes("--approve-as")) {
+        return {
+          code: 2,
+          out: "Prepínač --approve-as sa už neprijíma: meno v argumente nie je schválenie advokáta. " + "Zápis do L1 a L3 okf-memory len navrhne (spusti write bez --apply a ukáž návrh advokátovi)."
+        };
+      }
       const expectedRevision = flagValue(rest, "--if-revision");
       if (rest.includes("--if-revision") && !expectedRevision)
         return { code: 2, out: "Prepínač --if-revision vyžaduje SHA256 z príkazu read." };
@@ -4112,18 +4143,21 @@ ${USAGE}` };
       }
       if (!existsSync3(file))
         return { code: 2, out: `Súbor návrhu neexistuje: ${file}` };
-      return writeRecord(dir, decodeText(readFileSync2(file)), { reason, approveAs, expectedRevision, apply });
+      return writeRecord(dir, decodeText(readFileSync2(file)), { reason, expectedRevision, apply });
     }
     case "init": {
       const zKarty = jurisdictionFromCard(dir);
       let language;
+      let zKlienta;
       try {
         language = documentLanguageFromCard(dir);
+        zKlienta = zKarty ? undefined : jurisdictionFromClientCard(dir);
       } catch (error) {
         return { code: 2, out: error instanceof Error ? error.message : String(error) };
       }
-      const jurisdiction = rest.includes("--sk") ? "sk" : rest.includes("--cz") ? "cz" : zKarty ?? "cz";
-      const zdroj = rest.includes("--sk") || rest.includes("--cz") ? "prepínač" : zKarty ? "karta veci" : "predvolené";
+      const prepinac = rest.includes("--sk") ? "sk" : rest.includes("--cz") ? "cz" : undefined;
+      const jurisdiction = prepinac ?? zKarty ?? zKlienta ?? "cz";
+      const zdroj = prepinac ? "prepínač" : zKarty ? "karta veci" : zKlienta ? "karta klienta" : "predvolené";
       if (zdroj === "predvolené") {
         return {
           code: 2,

@@ -28,6 +28,53 @@ Pamäť (syntetická 19,5 MiB zpráva, falošné ISDS v samostatnom procese, `/u
 
 Neoverené v tejto zmene: skutočné ISDS (ani testovací czebox, vrátane tvaru požiadaviek s `xsi:nil`), natívny dialóg v bežiacej appke a právne znenie upozornenia o doručení prihlásením.
 
+## Pamäť kancelárie (L1/L3) len po karte advokáta (koord. #115, 2026-12-01)
+
+Koord. Omni-Legal-Products/lawOSS-like-SK-CZ#115, časť B po A1 (#653). Zápis pravidla, poučenia (L1) alebo prameňa (L3) do kancelárie praxe ide nástrojom `lawoss_office_memory_write`. Karta s vlastným povolením `lawoss_office_memory_approve` sa pýta vždy, aj v YOLO a nad `*` allow, a schválenie podpíše meno advokáta z profilu onboardingu, nie od agenta.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/server.ts` | Trasa `POST /workspace/:id/lawoss/memory/office-write` (+9 riadkov, import) volá `writeOfficeMemoryForChat`; ako `lawoss/memory/write` len poverenie chatu enginu (`engineAgent`) a `ensureWritable`. |
+| `apps/server/src/wiki/agent-access.ts` | Pravidlo `lawoss/memory/(?:read\|write\|office-write)` (1 zmenený riadok, komentár). |
+| `apps/server/src/legalwork-runtime-config.ts` | `officeMemoryRules` za `newClientRules` v pravidlách chatu, plánovaného behu pre všetky projekty a YOLO (+1 import, 3 miesta). |
+
+LAWOSS súbory bez záznamu v tabuľke: `lawoss/tool-permission-defaults.ts` (`OFFICE_MEMORY_PERMISSION`, `officeMemoryRules`), `lawoss/matter-memory.ts` (`writeOfficeMemoryForChat`), `lawoss/linked-folders.ts` (`officeLawyerName`), `opencode-plugins/lawoss-memory-tools.ts` (nástroj a pevný text), `lawoss/okf-handoff/matter-memory-write.mjs` (`writeOfficeMemory`), `apps/app/src/lawoss/lite/office-memory-card.ts`, štítky nástroja a texty v `lawoss/i18n/shell.ts`.
+
+## Linux unit-tests: kroky nad `apps/server/dist` len po builde servera (2026-12-01)
+
+Po #641 padol push `99e0aa593` (len CI súbory, `engine=false`) o krok ďalej: `Verify private desktop engine authentication after server build` nenašiel `apps/server/dist/embedded.js`. Rovnakú závislosť majú natívne ISIR testy (`bootstrap`, `provider` importujú `apps/server/dist`) a kontrola `check-packaged-server-imports.mjs`.
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/ci-tests.yml` | Overenie autentifikácie enginu a natívny ISIR: `needs.changes.outputs.engine == 'true' \|\| runner.os == 'macOS'` (macOS server buildne vždy). Načítanie modulov zabaleného servera: `runner.os == 'Linux' && needs.changes.outputs.engine == 'true'`. Zmeny servera, desktopu a enginu majú `engine=true`, pokrytie ostáva. |
+| `scripts/ci/workflow-selection.test.mjs` | Každý krok `unit-tests`, ktorý číta `apps/server/dist`, beží pre vzorové rozsahy zmien len vtedy, keď v tom istom OS beží build servera; zmeny enginu a desktopu ho spúšťajú na Linuxe aj macOS. |
+
+## Release App: Bun no-cache na Windows ARM64 (2026-12-01)
+
+Súbor `.github/workflows/release-macos-aarch64.yml` je multiplatformový **Release App** (nie len macOS): matica `publish-electron` zahŕňa aj `windows-11-arm`. Rovnaká chyba ako alfa `46650639036` — setup-bun obnoví cache na `D:` a hľadá `bun.exe` pod `C:\Users\runneradmin\.bun`.
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/release-macos-aarch64.yml` | `no-cache: ${{ matrix.platform == 'windows-11-arm' }}` na Setup Bun v `publish-electron`. |
+| `scripts/ci/workflow-selection.test.mjs` | Assert pre Release App (`matrix.platform`). |
+
+## Linux unit-tests: Node SQLite len s engine buildom (2026-12-01)
+
+Krok `Verify native server SQLite under Node` bežal na Linuxe vždy, keď job `unit-tests` bežal (`units=true`). Build servera však beží len pri `engine=true`. Tooling/workflow PR (napr. alfa Bun `no-cache`) tým pádom padá na chýbajúcom `apps/server/dist/server.js`.
+
+| Súbor | Zmena |
+|---|---|
+| `.github/workflows/ci-tests.yml` | `if` kroku SQLite: `runner.os == 'Linux' && needs.changes.outputs.engine == 'true'`. |
+| `scripts/ci/workflow-selection.test.mjs` | Assert rovnakého `if`. |
+
+## Hárok XLSX s prefixom menného priestoru (2026-11-30)
+
+Živý test 30. 11. 2026: `Tabulka vypocet.xlsx` zo syntetickej sady (zapísaná cez openpyxl/lxml ako `<ns0:row>`, `<ns0:c>`, `<ns0:v>`) sa prečítala bez buniek, lebo výťah hľadal len `<row>`, `<c>`, `<v>` a `<si>` bez prefixu.
+
+| Súbor | Zmena |
+|---|---|
+| `apps/server/src/corpus/extract.ts`, `apps/server/src/corpus/extract.test.ts` | `officeText` pre `.xlsx` prijme voliteľný prefix menného priestoru pri `si`, `row`, `c` a `v` a prázdnu bunku `<c …/>`, ktorá predtým zhltla nasledujúcu bunku. Limity 16 MiB rozbalených dát a 64 MiB súboru sa nemenia. Dátumy ostávajú poradovými číslami Excelu ako doteraz. |
+
 ## Hlásenie chyby priamo z appky (2026-11-27)
 
 Podľa návrhu „Systém verejnej alfy LAWOSS“ (MČ, 27. 11. 2026, časť 2) **Nahlásiť chybu alebo nápad** otvorí okno v appke namiesto webu. Okno má typ, závažnosť, popis, čo sa stalo, ako často, nepovinnú snímku okna, zaškrtnutú diagnostiku s náhľadom, upozornenie na údaje klientov a nepovinný kontakt. Odosiela hlavný proces na `POST https://lawoss.app/api/alfa/hlasenie` (multipart podľa tabuľky „Spoločné rozhranie“, `source=app`). Adresu pre lokálny test mení `LAWOSS_ALPHA_REPORT_URL` (len https alebo http na tomto počítači).
@@ -99,6 +146,7 @@ Cesty v zložených zátvorkách majú spoločný prefix. Samostatné moduly v a
 | Súbor | Zmena |
 |---|---|
 | `.github/workflows/sandbox-runtime.yml`, `scripts/ci/sandbox-matrix.test.mjs` | Alpha `45555534704` / `runtime windows-11-arm`: `setup-msys2@v2` po first-start vypísal „Appending keys“, ale bez „Locally signing trusted keys“, potom `pacman -Syuu` padol na `signature from "Christoph Reiter (MSYS2 development key)" is unknown trust` (setup-msys2#615). Tip Desktop Package Smoke na tom istom tipе `875852c6` ten istý krok prešiel — flaky. Na ARM64 `update`/`install` odložené; pred syncom `pacman-key --init`/`--populate msys2`, dvojité `-Syuu` s `taskkill` medzi prechodmi (ako setup-msys2) a `pacman-contrib` ostáva. Prvý `-Syuu` má `continue-on-error: true`: upgrade `pacman` ukončí MSYS2 shell skôr, než by stihlo `\|\| true` (PR #607, behy 45556983737 / 45556983910). Druhý `-Syuu` ostáva tvrdý fail. Cache na ARM64 vypnutá ako doteraz. |
+| `.github/workflows/sandbox-runtime.yml`, `.github/workflows/ci-desktop-packaging.yml` | Pri zostavení runtime, balení a teste Native ISIR na `windows-11-arm` používa `setup-bun` pripnutú verziu bez obnovy cache. Pri obnove na inom pracovnom disku GitHub runner nenašiel `bun.exe` v používateľskom profile. [Opakovaný beh #636](https://github.com/Omni-Legal-Products/lawoss/actions/runs/46480883314/job/142115946244) |
 
 ## Tip-dev CI: updater-quit visel na rovnakých chýbajúcich zástupných objektoch (#588) (2026-11-24)
 
@@ -1251,7 +1299,7 @@ Review doplnenie: EML s prázdnym telom a úplne čitateľnými prílohami môž
 
 | Files | Downstream behavior and boundary |
 | --- | --- |
-| `scripts/sandbox/build-macos.sh` | If the canonical libslirp archive transfer fails, use QEMU's byte-identical GitLab mirror through the existing fallback mechanism. Preserve libslirp v4.9.5, the original SHA-256, verification before extraction, macOS target, license collection and build/test budgets. |
+| `scripts/sandbox/build-macos.sh` | The isolated macOS runner selects Homebrew Python for the build venv. The pip bootstrap requires Python 3.10 or later. If the canonical libslirp archive transfer fails, use QEMU's byte-identical GitLab mirror through the existing fallback mechanism. Preserve libslirp v4.9.5, the original SHA-256, verification before extraction, macOS target, license collection and build/test budgets. |
 | `apps/server/src/{server.ts,routes/sessions.ts,engine-warmup-*,workspace-reconnect.e2e.test.ts,reload-watcher.ts,reload-watcher.test.ts,project-sync.test.ts,lawoss-onboarding.e2e.test.ts,lawoss/onboarding.ts,test-support/*first-failure-timing*.ts}`, `apps/server/package.json` | Route only privately owned document sessions through the confined runtime. SDK session/history/status/events and ordinary message queues retain actual engine IDs. Generic engine, scheduled work and unsupported tools retain protected-transfer denial. Historical queue admission validates only a durable local intent; background delivery repeats fresh admission and actual restoration. Existing mapping metadata exposes captured/restoring/ready without starting work or granting authority. The standalone four-tool plugin is built for relocated packages. Bundled bootstrap writes have a narrow config/workspace/root-owned scope across watcher generations; live baselines refresh before release while unrelated roots/config/plugins remain observable. Test-only bounded statement timing preserves Windows sync failures. A trusted optional onboarding phase callback lets the synthetic HTTP fixture freeze closed timing before cleanup; absent observation changes no authority, waits or errors. Windows includes its new recorder test alongside the original collection. Neither diagnostic claims a latency fix. Ordinary SDK session-list reads now join config/workspace/credential-bound MCP cold readiness underneath protected routing, then fetch their own uncached list with the caller signal. Owned confined reads, individual-session authority checks, mutations and event streams retain their paths. Warm response bodies do not hold readiness; cancelled queued list requests do not dispatch later. Shared response reconstruction preserves bodyless 204/205/304 status contracts. |
 | `.github/workflows/{ci-desktop-packaging,ci-windows-portable}.yml` | Normal package and optional full synthetic Windows diagnostic use a seventy-five-minute wrapper for the full ten-cold-VM native batch within a hundred-minute package job (ten full individual windows alone total 55 minutes). Every 240s per-case provision and 90s inference oracle stays unchanged; all ten cases, relaunch, move and installer checks remain required. Windows portable source selection and path triggers also include the shared cold-readiness helper and real HTTP session-list regression. |
 | `apps/server/src/agent-sandbox/{vm.ts,network.ts}` | Constructor-only broker for the NIC-free VM; existing sandbox defaults remain. Legacy reviews settle on worker cancellation before late decisions can start DNS/IO; complete network-work drain is preserved. Recheck authorization after DNS and before pinned socket connection. No provider credential or writable client workspace is mounted in the guest. |
@@ -2779,9 +2827,9 @@ Logika je v nových LAWOSS súboroch `apps/app/src/lawoss/chat/provider-error.ts
 
 Server v `routes/workspaces.ts` a `server.ts` spúšťa lokálne indexovanie pri registrácii. `legalwork-server.ts` pripája stav, hľadanie a evidenciu k Prehľadu. Pridanie klienta, registrácia a sprievodca používajú presnú vybranú cestu. `session-page.tsx`, `project-home.tsx`, `create-project-modal.tsx`, `welcome-route.tsx`, `session-route.tsx` a `document-processing.ts` sprístupňujú spracovanie bez prepisovania pokynov do chatu. Chránené spracovanie modelom zachováva výber konkrétnych súborov a pôvodnú kontrolu prenosu.
 
-The macOS ARM64 unit integration, packaging and sandbox CI lanes in `.github/workflows/ci-tests.yml`, `.github/workflows/ci-desktop-packaging.yml` and `.github/workflows/sandbox-runtime.yml` support an operator-selected isolated runner for a single reviewed PR merge commit. Preserve matrix check names and the hosted default during upstream sync. See [the runner procedure](docs/testing/macos-local-runner.md).
+The macOS ARM64 integration, packaging, sandbox, RAM and Native ISIR jobs in `.github/workflows/ci-tests.yml`, `.github/workflows/ci-desktop-packaging.yml` and `.github/workflows/sandbox-runtime.yml` run on PRs only on the isolated local Mac. A `pull_request` run omits macOS from its matrices (Linux and Windows stay hosted). The push that creates the locked branch `ci/local-macos/pr-<number>/<SHA>` selects only the macOS entries and routes them to the `lawoss-macos-isolated` group; no repository variable takes part. `ci-pr-verification.yml` only names and explains the pending macOS check, separately for same-repository and fork PRs. `scripts/ci/local-mac/serve-pr.py` creates, locks, serves and removes the branch and its group entries. Dev pushes and manual dispatches keep the hosted macOS defaults. Desktop packaging filters documentation-only dev pushes in its planning job so a new branch at a published SHA can start the real package checks. Preserve the matrix check names and the macOS omission on the pull request during upstream sync. See [the runner procedure](docs/testing/macos-local-runner.md).
 
-The regression in `scripts/ci/engine-reuse-workflow.test.mjs` checks the opt-in conditions, job-specific labels and hosted fallback for all three workflows. Its separate required-check test retains the original job matrix and failure propagation.
+The regressions in `scripts/ci/engine-reuse-workflow.test.mjs` and `scripts/ci/workflow-selection.test.mjs` check the branch-only routing, job-specific labels, the per-event matrices and hosted fallback. The required-check test keeps the original job names and failure propagation.
 
 ### Akceptácia Windows bez macOS runnera
 
@@ -2794,3 +2842,13 @@ The regression in `scripts/ci/engine-reuse-workflow.test.mjs` checks the opt-in 
 | Súbory | Zmena |
 |---|---|
 | `apps/server/src/lawoss/folder-intake.ts` | Pomenované podpriečinky klienta a veci v zbernom priečinku (napríklad `Spisy`) sú návrhom prípadu s prvým prečítaným podkladom ako zdrojom. Pracovné a číslované priečinky OKF, priečinky s kartou prípadu a už zaevidované zdroje sa nenavrhujú. Poznámky OKF, ktoré LAWOSS zapisuje sám (`client.md`, `PRACOVNY-PROFIL.md`, `MEMORY.md`, `memory/` a podobne), nevstupujú do návrhov podľa témy. Z pomenovaného priečinka sa tematický návrh nezobrazí, ani keď je priečinok už zaevidovaný ako prípad. Evidencia ostáva na potvrdenie advokáta. |
+
+## Skúška lokálneho buildu pred alfou (2026-11-30)
+
+| Súbory | Zmena |
+|---|---|
+| `apps/server/src/lawoss/{register-case.ts,file-operations.ts,folder-intake.ts}`, `packages/types/src/folder-intake.ts`, `apps/app/src/lawoss/lite/{client-folder-panel.tsx,intake-ai.tsx,intake-copy.ts}` | Prípad pomenovaný ako svoj priečinok dostane kartu pri dokumentoch (nie v novom `Spisy/spis-…`), s právnym poriadkom a jazykom z nastavenia praxe. Prečítaný priečinok nezneplatní cudzí pracovný priestor ani poradie zoznamu; panel pri zmene načíta aktuálny beh a skúsi raz. Pomocné súbory LAWOSS sú v zozname označené `helper` a nepočítajú sa medzi dokumenty. |
+| `apps/server/src/opencode-plugins/lawoss-memory-tools.ts`, `lawoss/okf/cockpit.ts` | Stále pokyny agenta uvádzajú povinné polia záznamu a typy, z ktorých sa skladá stránka prípadu. Strany uvedené menom v zázname spisu sa na stránke ukážu. |
+| `apps/app/src/react-app/domains/connections/provider-auth/{provider-auth-modal.tsx,store.ts}`, `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` (`providers.claude_oauth_rejected`), `apps/server/src/opencode-plugins/lawoss-anthropic-auth.ts` | Odmietnuté prihlásenie predplatným Claude ukáže zrozumiteľnú radu namiesto surovej chyby, odoslanie kódu nekončí neošetrenou výnimkou, mŕtvy pokus sa zahodí a dôvod odmietnutia (stav, `retry-after`, skrátené telo) ide do logu enginu. |
+| `apps/app/src/react-app/domains/workspace/project-home.tsx`, `apps/app/src/lawoss/lite/{client-identity.ts,client-identity-view.tsx,client-dashboard.tsx,client-overview.tsx,client-cards.ts,client-folder-panel.tsx,quick-actions.ts,pages/matter-page.tsx,pages/client-dashboard.css}`, `apps/app/src/lawoss/okf/read-model.ts`, texty v `apps/app/src/lawoss/i18n/shell.ts` | Prehľad klienta v bežnom režime: polia projektu upstreamu (opisujú prípad, značka `data-lawoss-project-metadata`) skryje CSS len vtedy, keď prehľad ukáže údaje z karty klienta s ručným doplnením a overením v registri cez chat. Priečinok klienta je jeden riadok (`compact`), kým netreba nič skontrolovať. Karta prípadu berie riadky z rodiny pohľadu (konanie, korporátna agenda, duševné vlastníctvo) a nepredpokladá spor; prázdny prípad ponúkne „Spracovať prípad“. `{props.extra}` ostáva pred mriežkou úloh. |
+| `apps/app/src/react-app/domains/connections/provider-auth/provider-auth-modal.tsx`, `apps/app/src/i18n/locales/{sk,cs,en,de}.ts` (`providers.code_copied`, `providers.authorization_code_required`, `providers.paste_code_here`), nový `apps/app/src/lawoss/providers/oauth-instructions.ts` | Pokyn poskytovateľa, ktorý je vetou (napríklad „Complete authorization in your browser…“), sa pri čakaní na prihlásenie neukáže ako kód na kopírovanie; čakanie opisujú preložené texty dialógu. Známa výzva „Paste the authorization code here:“, chyba prázdneho kódu, „Copy/Copied“ a „Verifying...“ sú preložené. |

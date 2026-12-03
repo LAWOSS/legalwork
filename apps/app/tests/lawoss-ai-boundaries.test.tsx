@@ -76,12 +76,12 @@ test("the AI notice follows a toggle immediately through the shared state", () =
   publishAiBoundaries({enforced: false, locked: false, source: "default"});
   const off = renderToStaticMarkup(<AiGuidance locale="sk" />);
   expect(off).toContain('data-lawoss-ai-boundaries="off"');
-  expect(off).not.toContain("Pri zapnutých AI hraniciach sú bežný chat");
+  expect(off).not.toContain("Pri zapnutých AI hraniciach sú zablokované: bežný chat");
   publishAiBoundaries({enforced: true, locked: false, source: "user"});
   const on = renderToStaticMarkup(<AiGuidance locale="sk" />);
   expect(on).toContain('data-lawoss-ai-boundaries="on"');
   expect(on).toContain("AI hranice: Zapnuté. Appka odmietne nové správy");
-  expect(on).toContain("Pri zapnutých AI hraniciach sú bežný chat");
+  expect(on).toContain("Pri zapnutých AI hraniciach sú zablokované: bežný chat");
   publishAiBoundaries({enforced: false, locked: false, source: "user"});
 });
 

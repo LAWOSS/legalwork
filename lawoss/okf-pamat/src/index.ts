@@ -42,8 +42,8 @@ export {
   type StandingAuthorization,
 } from "./config.ts";
 export {
-  readStore, readScope, findClientDir, findOfficeDir, documentLanguageFromCard, MEMORY_DIR, OFFICE_DIR, LEGACY_OFFICE_DIR, STATUS_FILE, applyRecordWrite, withRecordWriteLock, LeakBlockedError, ConcurrentWriteError,
-  writeIndex, writeLog, ensureBrain, syncStatus, retrofitStatusFile, standingApproval, statusLinkResolver, STANDING,
+  readStore, readScope, findClientDir, findOfficeDir, documentLanguageFromCard, jurisdictionFromClientCard, MEMORY_DIR, OFFICE_DIR, LEGACY_OFFICE_DIR, STATUS_FILE, applyRecordWrite, withRecordWriteLock, LeakBlockedError, ConcurrentWriteError,
+  writeIndex, writeLog, ensureBrain, syncStatus, retrofitStatusFile, statusLinkResolver,
   type ApprovalInput,
   type Store, type Scope, type StoreProblem,
 } from "./store.ts";

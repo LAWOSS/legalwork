@@ -5827,6 +5827,9 @@ const de = {
     "ChatGPT > Kontoeinstellungen > Sicherheit > Gerätecode-Autorisierung aktivieren",
   "providers.openai_device_ready": "Kopieren Sie dann den Code unten und klicken Sie auf „Browser öffnen“.",
   "providers.confirmation_code": "Bestätigungscode",
+  "providers.code_copied": "Kopiert",
+  "providers.authorization_code_required": "Bitte den Autorisierungscode einfügen.",
+  "providers.paste_code_here": "Fügen Sie den Autorisierungscode aus dem Browser unten ein.",
   "providers.checks_after_open":
     "Die Autorisierungsprüfung beginnt, sobald Sie auf „Browser öffnen“ klicken.",
   "providers.checking_status": "Der Verbindungsstatus wird automatisch geprüft…",
@@ -6365,6 +6368,7 @@ const de = {
     "„Stabil“ erhält vollständig getestete Releases. „Alpha“ enthält die neuesten Änderungen, kann aber weniger ausgereift sein.",
   "workspace.live_logs": "Live-Protokoll",
   "workspace.docker_debug_details": "Docker-Debugdetails",
+  "providers.claude_oauth_rejected": "Anthropic hat die Anmeldung mit dem Claude-Abonnement abgelehnt. Versuchen Sie es später mit einem neuen Browserfenster erneut oder verbinden Sie Anthropic mit einem API-Schlüssel.",
   "providers.claude_consumer_terms":
     "Die Anmeldung mit Claude Pro/Max nutzt Ihr pers\u00f6nliches Claude-Abonnement. Anthropics Verbraucherbedingungen beschr\u00e4nken dieses OAuth auf Claude Code und claude.ai; eine Nutzung durch Dritte kann gegen diese Bedingungen versto\u00dfen und ohne Vorank\u00fcndigung blockiert werden. F\u00fcr verl\u00e4sslichen, zul\u00e4ssigen Zugang nutzen Sie \u201eAPI-Schl\u00fcssel erstellen\u201c oder hinterlegen Sie einen Anthropic-API-Schl\u00fcssel.",
   "providers.connect_subtitle":

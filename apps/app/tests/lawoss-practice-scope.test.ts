@@ -227,7 +227,9 @@ describe("readScopeMemory: jeden prehľad praxe", () => {
     expect((await read(horak).result).upcomingDeadlines).toEqual(data.upcomingDeadlines);
     // Rovnaké ID E-001 u dvoch klientov sú dva záznamy; zdieľaná úloha kancelárie je jedna.
     expect(data.totals).toMatchObject({ matters: 2, deadlinesWithin7Days: 2, openTasks: 1, records: 3 });
-    expect(data.clients).toEqual([{ path: "ALFA STAV s.r.o.", title: "ALFA STAV s.r.o." }, { path: "Horák s.r.o.", title: "Horák s.r.o." }]);
+    expect(data.clients.map(({ card: _card, ...client }) => client)).toEqual([{ path: "ALFA STAV s.r.o.", title: "ALFA STAV s.r.o." }, { path: "Horák s.r.o.", title: "Horák s.r.o." }]);
+    // Karta klienta ide do prehľadu s cestou v rámci praxe (detaily klienta v Prehľade).
+    expect(data.clients.map((client) => client.card?.path)).toEqual(["ALFA STAV s.r.o./client.md", "Horák s.r.o./client.md"]);
   });
 
   test("pamäť kancelárie praxe je v rozsahu každej veci ako úroveň kancelárie", async () => {

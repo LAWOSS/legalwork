@@ -106,7 +106,7 @@ import { externalOpencodeConfigDir, usesExternalWorkspaceAppFiles } from "./lawo
 import { retireOutsideProjection } from "./lawoss/outside-stale-projection.js";
 import { OUTSIDE_CLIENTS_FILE, outsideSkillsDirectory, shareableConfiguration, withOutsideAgentSkeletons } from "./lawoss/outside-engine-config.js";
 import { eigenweltAccountEnabled } from "./lawoss/commercial-services.js";
-import { LAWOSS_MEMORY_TOOL, browserLoginRules, fileChangeRules, newClientRules } from "./lawoss/tool-permission-defaults.js";
+import { LAWOSS_MEMORY_TOOL, browserLoginRules, fileChangeRules, newClientRules, officeMemoryRules } from "./lawoss/tool-permission-defaults.js";
 import { lawossToolDenialRules, LAWOSS_LOAD_WIKI_TOOLS } from "./lawoss/hidden-upstream-tools.js";
 import { hasDataBoxAccounts } from "./lawoss/datove-schranky/store.js";
 import { yoloModeActive, yoloNativeAgentRules } from "./lawoss/yolo-mode.js";
@@ -332,6 +332,8 @@ export async function buildLegalworkRuntimeSettings(
     ...browserLoginRules(),
     // LAWOSS: a new client of the office asks always, also in YOLO (lawoss_new_client, MČ 31. 10. 2026).
     ...newClientRules(configuredPermission),
+    // LAWOSS: an office memory record (L1/L3) asks always, also in YOLO (lawoss_office_memory_write, koord. #115).
+    ...officeMemoryRules(configuredPermission),
     { action: "legalwork_project_set_instructions", resource: "*", effect:
       permissionAction(configuredPermission, "legalwork_project_set_instructions", "*") === "deny" ? "deny" : "ask" },
   ];
@@ -373,7 +375,7 @@ export async function buildLegalworkRuntimeSettings(
         description: "Scheduled task with access to all authorized local projects", mode: "primary", hidden: true,
         system: agentPrompt + "\nThis scheduled run may access all authorized local projects. Use legalwork_schedule_projects and legalwork_schedule_project_list/read to find and read project data. Use legalwork_recordings_list and legalwork_recording_read for recordings across those projects and unassigned global recordings. Read chat transcripts directly using kind=sessions and exact chat IDs. Do not open chats or navigate the LAWOSS UI to retrieve data. If direct reads are unavailable, report that limitation. Existing tool permissions and approvals still apply.",
         // LAWOSS: after the copied rules, so a `*` allow there cannot silence lawoss_files.
-        permissions: [...allProjectTaskPermissions(memberPermission), ...fileChangeRules(configuredPermission, false), ...browserLoginRules(), ...newClientRules(configuredPermission)],
+        permissions: [...allProjectTaskPermissions(memberPermission), ...fileChangeRules(configuredPermission, false), ...browserLoginRules(), ...newClientRules(configuredPermission), ...officeMemoryRules(configuredPermission)],
       },
       legalwork: {
         ...runtimeAgentMap(runtimeConfig).legalwork,
@@ -382,7 +384,7 @@ export async function buildLegalworkRuntimeSettings(
         system: agentPrompt,
         // LAWOSS: „YOLO Mode" (lawoss/yolo-mode.ts) for the chat agent only; scheduled and other agents keep the shared rules.
         ...(config && await yoloModeActive(config) ? { permissions: [...runtimeAgentMap(runtimeConfig).legalwork?.permissions ?? [],
-          ...yoloNativeAgentRules(configuredPermission), ...fileChangeRules(configuredPermission, true), ...browserLoginRules(), ...newClientRules(configuredPermission)] } : {}),
+          ...yoloNativeAgentRules(configuredPermission), ...fileChangeRules(configuredPermission, true), ...browserLoginRules(), ...newClientRules(configuredPermission), ...officeMemoryRules(configuredPermission)] } : {}),
       },
     },
     commands: { ...core.commands, ...runtimeConfig.commands },

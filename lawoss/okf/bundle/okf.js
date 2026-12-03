@@ -3434,7 +3434,6 @@ function readConfiguredLawyerName(officeDir) {
 }
 
 // ../okf-pamat/src/store.ts
-var STANDING = Symbol("okf.standing-authorization");
 var OFFICE_DIR = "Office";
 var LEGACY_OFFICE_DIR = "_kancelaria";
 var OFFICE_DIRS2 = [OFFICE_DIR, LEGACY_OFFICE_DIR];

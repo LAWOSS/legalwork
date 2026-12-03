@@ -22,7 +22,11 @@ Po výběru složky LAWOSS automaticky otevře **Přehled** a místně projde ta
 
 Jednoznačně pojmenované případy získají vlastní kartu v **Případech**. Pojmenované podsložky klienta s podklady, například „Spor o vrácení zálohy 2025“, LAWOSS nabídne jako návrh případu. Platí to i pro věci ve sběrné složce jako **Spisy**. Pracovní složky jako **Korespondence**, **Podklady** nebo číslované složky OKF se nenavrhují. U návrhů ze složek a souvisejících dokumentů zvolte **Zaevidovat případy**. V režimu uložení pomocných souborů mimo klienta se zápis karet do spisu spustí až tímto tlačítkem. **Obnovit z disku** zpracuje změny. **Uložit přehled** uloží samostatný Markdown. Pro podrobnější analýzu nabízí Přehled volbu **Rozpoznat další případy pomocí AI** s výběrem zdrojů a zobrazením modelu. Návrh posoudíte ve stejném okně.
 
-**Přehled** pod klientem ukazuje **Přehled klienta**: jeho **Případy** s fází a dalším krokem, **Nejbližší lhůty**, **Nejbližší termín**, **Otevřené úkoly z případů**, **Vstupy klienta** a **Chaty klienta**. Odkaz **Všechny lhůty klienta** otevře registr lhůt jen pro tohoto klienta. Údaje se čtou z pomocných souborů OKF ve složce klienta; pokud se něco nedalo přečíst, přehled to napíše (například **Podklady se nepodařilo přečíst, lhůty proto nejsou známé.**).
+**Přehled** pod klientem ukazuje **Přehled klienta**: jeho **Případy** s fází a dalším krokem, **Nejbližší lhůty**, **Nejbližší termín**, **Otevřené úkoly**, **Vstupy klienta** a **Chaty klienta**. Odkaz **Všechny lhůty klienta** otevře registr lhůt jen pro tohoto klienta. Údaje se čtou z pomocných souborů OKF ve složce klienta; pokud se něco nedalo přečíst, přehled to napíše (například **Podklady se nepodařilo přečíst, lhůty proto nejsou známé.**).
+
+V bloku **Údaje o klientovi** přehled čte kartu klienta: typ osoby, zemi, IČO nebo jiný identifikátor, adresu, kdo za klienta jedná, kontakt a stav ověření v rejstříku. **Upravit** a **Uložit do karty klienta** zapíše jen změněná pole. Změna identifikačního údaje zruší příznak ověření. **Ověřit v rejstříku** připraví v chatu klienta ověření podle země (pro Česko ARES, pro Slovensko ORSR a RPO). Kartu asistent změní až po vašem schválení. **Otevřené úkoly** jsou v jednom seznamu napříč případy, i bez termínu.
+
+Karta případu se řídí druhem věci a nepředpokládá spor ani částku. U řízení ukáže jednání a podání, u korporátní agendy subjekty a změnu, jinak zúčastněné osoby. Případ bez zpracovaných podkladů má štítek **Zatím nezpracováno** a na své stránce tlačítko **Zpracovat případ**.
 
 ## Případ
 

@@ -71,6 +71,7 @@ import {
 import { findCustomModelLimitProblem } from "./custom-provider-config";
 import { ChatGptPlanCard } from "./chatgpt-plan-card";
 import { formatUiDateTime } from "@/lawoss/i18n/format-date"; // 🟡 LAWOSS #548
+import { isOauthCode, knownOauthPrompt } from "@/lawoss/providers/oauth-instructions"; // 🟡 LAWOSS: anglická veta enginu nie je kód
 
 /** Base URLs that default to the Responses API (`@ai-sdk/openai`). */
 function inferCustomApiType(baseURL: string): CustomProviderApiType {
@@ -566,11 +567,10 @@ export default function ProviderAuthModal(props: ProviderAuthModalProps) {
     if (!oauthInstructions) return "";
     const matched = oauthInstructions.match(/[A-Z0-9]{4}-[A-Z0-9]{4,5}/)?.[0];
     if (matched) return matched;
-    if (oauthInstructions.includes(":")) {
-      return oauthInstructions.split(":").slice(1).join(":").trim();
-    }
-    return oauthInstructions;
+    const candidate = oauthInstructions.includes(":") ? oauthInstructions.split(":").slice(1).join(":").trim() : oauthInstructions;
+    return isOauthCode(candidate) ? candidate : ""; // 🟡 LAWOSS: veta („Complete authorization…“) nie je kód; čakanie povie preložený text vyššie
   }, [oauthInstructions]);
+  const oauthPromptKey = knownOauthPrompt(oauthInstructions); // 🟡 LAWOSS: známa anglická výzva enginu sa ukáže preložená
 
   // 🟡 LAWOSS #502: známe metódy enginu (ChatGPT, Codex) sa zobrazia preložené; `method.label` ostáva pre kontroly nižšie.
   const methodLabel = providerMethodLabel;
@@ -1257,11 +1257,12 @@ export default function ProviderAuthModal(props: ProviderAuthModalProps) {
 
     const trimmed = normalizeAuthorizationCode(oauthCodeInput);
     if (!trimmed) {
-      setLocalError("Authorization code is required.");
+      setLocalError(t("providers.authorization_code_required")); // 🟡 LAWOSS
       return;
     }
 
-    await submitOauth(selectedEntry.id, oauthSession.methodIndex, trimmed);
+    // LAWOSS: chybu už ukazuje dialóg (`submitOauth`); bez zachytenia by skončila ako neošetrená výnimka okna.
+    try { await submitOauth(selectedEntry.id, oauthSession.methodIndex, trimmed); } catch { /* zobrazené v dialógu */ }
   };
 
   const handleBack = () => {
@@ -1691,7 +1692,7 @@ export default function ProviderAuthModal(props: ProviderAuthModalProps) {
                   {oauthSessionIsClaudeSubscription ? anthropicSubscriptionWarning : null}
                   {oauthInstructions ? (
                     <div className="break-all rounded-xl border border-dls-border bg-dls-hover px-3 py-2 font-mono text-[11px] text-dls-secondary">
-                      {oauthInstructions}
+                      {oauthPromptKey ? t(oauthPromptKey) : oauthInstructions}{/* 🟡 LAWOSS */}
                     </div>
                   ) : null}
                   <TextInput
@@ -1726,7 +1727,7 @@ export default function ProviderAuthModal(props: ProviderAuthModalProps) {
                       onClick={() => void handleOauthCodeSubmit()}
                       disabled={actionDisabled || !oauthCodeInput.trim()}
                     >
-                      {props.submitting ? "Verifying..." : t("provider_auth.complete_connection")}
+                      {props.submitting ? t("providers.verifying_code") : t("provider_auth.complete_connection")}{/* 🟡 LAWOSS */}
                     </Button>
                   </div>
                 </div>
@@ -1764,7 +1765,7 @@ export default function ProviderAuthModal(props: ProviderAuthModalProps) {
                         <div className="break-all font-mono text-sm text-dls-text">{oauthDisplayCode}</div>
                       </div>
                       <Button variant="outline" size="sm" className="shrink-0" onClick={() => void copyOauthDisplayCode()}>
-                        {oauthCodeCopied ? "Copied" : "Copy"}
+                        {oauthCodeCopied ? t("providers.code_copied") : t("common.copy")}{/* 🟡 LAWOSS */}
                       </Button>
                     </div>
                   ) : null}

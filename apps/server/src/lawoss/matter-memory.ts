@@ -30,9 +30,9 @@ import { withFileWriteLocks } from "../file-write-lock.js";
 import { readRegister, writeRegister, type Register } from "./file-operation-inputs.js";
 import { appendInputRow, INPUT_REGISTER_FILE, instructionInputRow, MATTER_CARD_FILES, nextInputId, receivedStamp } from "./input-register-runtime.js";
 import { canonicalPath, isOfficeMemoryFolder } from "./linked-folders-rules.js";
-import { documentLinkedFolders, officeRoot } from "./linked-folders.js";
+import { documentLinkedFolders, officeLawyerName, officeRoot } from "./linked-folders.js";
 import { isPathWithin } from "./path-within.js";
-import { CLIENT_RECORD_TYPES, clientMemoryDir, INSTRUCTION_DEADLINE_BASIS, instructionDeadlineRecord, matterMemoryScope, readMatterMemory, writeClientMemory, writeMatterMemory } from "./workspace-memory-runtime.js";
+import { CLIENT_RECORD_TYPES, clientMemoryDir, INSTRUCTION_DEADLINE_BASIS, instructionDeadlineRecord, matterMemoryScope, readMatterMemory, writeClientMemory, writeMatterMemory, writeOfficeMemory } from "./workspace-memory-runtime.js";
 
 /** Every memory and context file is a regular file read without links, up to these limits (okf-pamat safe-read.ts). */
 export { FILE_BYTE_LIMIT, STORE_BYTE_LIMIT } from "./workspace-memory-runtime.js";
@@ -308,6 +308,83 @@ export async function writeMatterMemoryForChat(config: ServerConfig, workspace: 
     return { status: "written", target: shown, id: plan.id, text, register: shownRegister, inputId: task.inputId };
   }
   const result = write(target, record, { ...options, apply: true });
+  if (result.code !== 0) throw refused(result.out);
+  return { status: "written", target: shown, id: plan.id, text: result.out };
+}
+
+const officeWriteSchema = z.object({
+  matter: z.string().min(1).max(4096),
+  record: z.string().min(1).max(256 * 1024),
+  reason: z.string().trim().min(1).max(1000),
+  ifRevision: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  apply: z.boolean().optional(),
+  approved: z.string().max(128).optional(),
+  sessionID: z.string().optional(),
+});
+
+/** What the office memory card shows (koord. #115, B): the record, its file in the practice's office and the approver. */
+export type OfficeMemoryWritePreview = {
+  status: "preview";
+  /** The record file, relative to the practice root (`Office/memory/…`). */
+  target: string;
+  layer: "L1" | "L3";
+  kind: "create" | "update";
+  title: string;
+  type: string;
+  truth: string;
+  previousTruth?: string;
+  history: string[];
+  fields: string[];
+  reason: string;
+  /** The lawyer's name from the onboarding profile: it signs the approval in the record's history. */
+  approver: string;
+  /** Binds the approval to this exact preview and approver. */
+  approved: string;
+};
+
+/**
+ * Koord. #115 (B): one L1 (rule, lesson) or L3 (legal source) record from a case of this client into the practice's
+ * office, for `lawoss_office_memory_write`. Without `apply` the preview for its card; with `apply` and the preview's
+ * `approved` token the write, signed with the lawyer's name from the onboarding profile (never from the agent).
+ * The card asks always, also in YOLO Mode (`officeMemoryRules`), and only the engine's plugin, which holds the
+ * engine's secret in memory, can call this route after it (`engineAgent` in server.ts). Refused: no practice
+ * profile or no lawyer's name in it, a case outside this client, another layer, and an office that is not the
+ * practice's own (the nearest `Office/` above the case must be the one from the profile, #127).
+ */
+export async function writeOfficeMemoryForChat(config: ServerConfig, workspace: WorkspaceInfo, body: unknown,
+  linkedFolders: (config: ServerConfig, workspace: WorkspaceInfo) => Promise<readonly string[]> = documentLinkedFolders, now = new Date()): Promise<OfficeMemoryWritePreview | MatterMemoryWriteResult> {
+  if (config.readOnly) throw new ApiError(403, "read_only", "This server is read-only. Nothing was written.");
+  const parsed = officeWriteSchema.safeParse(body);
+  if (!parsed.success) throw new ApiError(400, "memory_arguments", "Send the case folder, the whole record, the reason and, for a change of an existing record, its revision.");
+  const { matter, record, reason, ifRevision, apply = false, approved } = parsed.data;
+  if (!isAbsolute(matter) || matter.includes("\0") || record.includes("\0")) throw new ApiError(400, "memory_arguments", "Use the absolute path of this client's case folder.");
+  const practice = await officeRoot(config);
+  if (!practice) throw new ApiError(409, "office_memory_no_office", "No office is set up in LAWOSS, so there is no office memory to write to. Nothing was written. Tell the user.");
+  const approver = await officeLawyerName(config);
+  if (!approver) throw new ApiError(409, "office_memory_no_lawyer", "The lawyer's name is missing in the LAWOSS profile, so the approval cannot be signed. Nothing was written. Tell the user.");
+  const own = await ownFolders(config, workspace, linkedFolders);
+  const target = await writeTarget(config, own, matter, false);
+  const options = { reason, expectedRevision: ifRevision };
+  const preview = writeOfficeMemory(target, record, { ...options, apply: false });
+  const plan = preview.plan;
+  if (preview.code !== 0 || !plan) throw refused(preview.out);
+  if (plan.kind === "delete" || (plan.layer !== "L1" && plan.layer !== "L3")) throw refused(`Record ${plan.id} is not an office record (layer L1 or L3).`);
+  const office = await canonicalPath(plan.targetDir);
+  if (!isOfficeMemoryFolder(office, practice)) {
+    throw new ApiError(422, "office_memory_not_practice", "The office above this case is not the practice's office from the LAWOSS profile. Nothing was written. Tell the user.");
+  }
+  if (await memoryFolderIsLink(office)) throw new ApiError(422, "office_memory_link", "The office memory folder is a link. Nothing was written. Tell the user.");
+  const file = await canonicalPath(plan.file);
+  if (!isPathWithin(join(office, "memory"), file)) throw new ApiError(422, "office_memory_link", "The record file lies outside the office memory folder. Nothing was written. Tell the user.");
+  const token = createHash("sha256").update(`office\0${file}\0${plan.recordHash}\0${preview.out}\0${approver}`).digest("hex");
+  const shown = shownPath(file, practice);
+  if (!apply) {
+    return { status: "preview", target: shown, layer: plan.layer, kind: plan.kind, title: plan.title, type: plan.type, truth: plan.truth,
+      ...(plan.previousTruth === undefined ? {} : { previousTruth: plan.previousTruth }),
+      history: plan.history, fields: plan.fields, reason, approver, approved: token };
+  }
+  if (approved !== token) throw new ApiError(409, "memory_write_changed", "The office memory, the record or the lawyer's name changed after the card was shown. Nothing was written. Read the memory again and prepare a new proposal.");
+  const result = writeOfficeMemory(target, record, { ...options, apply: true, approval: { by: approver, at: now.toISOString() } });
   if (result.code !== 0) throw refused(result.out);
   return { status: "written", target: shown, id: plan.id, text: result.out };
 }

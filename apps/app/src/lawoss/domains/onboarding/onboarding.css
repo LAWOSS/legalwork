@@ -159,6 +159,7 @@
 .lw-wiz-badge[data-tone="ok"] { border-color: color-mix(in srgb, var(--lw-success) 55%, transparent); color: var(--lw-success); background: var(--lw-success-soft); }
 .lw-wiz-badge[data-tone="missing"] { border-color: color-mix(in srgb, var(--lw-danger) 45%, transparent); color: var(--lw-danger); background: var(--lw-danger-soft); }
 .lw-wiz-badge[data-tone="warn"] { border-color: color-mix(in srgb, var(--lw-warning) 55%, transparent); color: var(--lw-warning); background: var(--lw-warning-soft); }
+.lw-wiz-badge[data-tone="off"] { border-color: color-mix(in srgb, var(--lw-warning) 45%, transparent); color: var(--lw-warning); }
 
 /* Voľby ako karty (rozsah praxe, režim agenta). */
 .lw-wiz-cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
@@ -183,7 +184,7 @@
 .lw-wiz-note > svg, .lw-wiz-state > span:first-child { margin-top: 2px; }
 .lw-wiz-state { flex-wrap: nowrap; }
 .lw-wiz-state[data-tone="ok"] > span { color: var(--lw-success); }
-.lw-wiz-state[data-tone="missing"] > span, .lw-wiz-state[data-tone="warn"] > span { color: var(--lw-warning); }
+.lw-wiz-state[data-tone="missing"] > span, .lw-wiz-state[data-tone="warn"] > span, .lw-wiz-state[data-tone="off"] > span { color: var(--lw-warning); }
 
 /* Diagramy toku: v širokom okne vedľa seba, v úzkom pod sebou so šípkou nadol. */
 .lw-wiz-figure { margin: 0; display: grid; gap: 8px; }

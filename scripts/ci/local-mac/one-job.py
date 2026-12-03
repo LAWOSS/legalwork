@@ -14,10 +14,19 @@ import subprocess
 import sys
 import time
 import uuid
+from urllib.parse import quote
 
 ORG = "Omni-Legal-Products"
 REPO = f"{ORG}/lawoss"
 GROUP = "lawoss-macos-isolated"
+BASE = "dev"
+PACKAGING = ".github/workflows/ci-desktop-packaging.yml"
+LANES = {"tests": ".github/workflows/ci-tests.yml", "runtime": PACKAGING, "package": PACKAGING,
+         "ram": PACKAGING, "isir": PACKAGING}
+PUSH_BRANCH = re.compile(r"ci/local-macos/pr-([1-9][0-9]*)/([0-9a-f]{40})")
+PUSH_JOB_NAMES = {"tests": "legalwork-tests (macos-15)", "package": "Package and launch (macos-15)",
+                  "runtime": "sandbox-runtime / runtime (macos-15, darwin, arm64, aarch64)",
+                  "ram": "RAM budget 2 GB (macos-15)", "isir": "Native ISIR (macos-15, nepovinné)"}
 IMAGE = "ghcr.io/cirruslabs/macos-sequoia-base@sha256:8386ef670c04b38e57bd0e97fe2cde6bc0598e1bcfba0212ecba1814e659a6b1"
 NET = Path("/Library/PrivilegedHelperTools/sk.lawoss.ci/softnet")
 NET_HASH = "2ea5572268f814317bc3944d1352032f1f4dafe00bfe453eefc64e9dc32627a3"
@@ -46,6 +55,9 @@ if nc -G 2 -z "$gateway" "$1"; then echo 'Guest reached host canary' >&2; exit 1
 umask 077
 mkdir "$HOME/lawoss-runner"
 cd "$HOME/lawoss-runner"
+# A fresh Swift SDK module cache exceeds the native dictation test's 30-second compile budget.
+printf 'import AppKit\nimport ApplicationServices\n' | /usr/bin/swiftc - -o sdk-warmup
+rm sdk-warmup
 version=2.338.2
 curl -fLsS --retry 3 --max-time 300 -o runner.tgz "https://github.com/actions/runner/releases/download/v$version/actions-runner-osx-arm64-$version.tar.gz"
 echo '25a065af409ffa317ab4d5a3b614dd15fc9c40f2172bc1b35a1b1258e919a388  runner.tgz' | shasum -a 256 -c -
@@ -55,7 +67,7 @@ sw_vers
 """
 START = r"""
 set -euo pipefail
-export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin
 umask 077
 cd "$HOME/lawoss-runner"
 unset SSH_AUTH_SOCK
@@ -83,6 +95,28 @@ def api(path, payload=None, method=None):
     return json.loads(result.stdout) if result.stdout.strip() else None
 
 
+def check_locked_push(branch, sha):
+    match = PUSH_BRANCH.fullmatch(branch)
+    require(match and match[2] == sha, "Expected the dedicated branch for the reviewed SHA")
+    root = f"repos/{REPO}"
+    number = int(match[1])
+    pr = api(f"{root}/pulls/{number}")
+    require(pr["number"] == number and pr["state"] == "open" and pr["base"]["ref"] == BASE
+            and pr["base"]["repo"]["full_name"] == REPO and pr["head"]["repo"]["full_name"] == REPO
+            and pr["head"]["sha"] == sha and pr["head"]["ref"] != branch,
+            "Expected an open same-repository PR into dev with this exact head")
+    require(api(f"{root}/compare/{BASE}...{sha}")["behind_by"] == 0,
+            "PR branch does not contain the current base branch")
+    protection = api(f"{root}/branches/{quote(branch, safe='')}/protection")
+    require(all(protection.get(key, {}).get("enabled") is True for key in ("lock_branch", "enforce_admins"))
+            and not any(protection.get(key, {}).get("enabled") for key in ("allow_force_pushes", "allow_deletions")),
+            "The exact branch must be read-only for administrators too, without force pushes or deletion")
+    # Read the ref after its protection, so a change made before locking cannot pass.
+    ref = api(f"{root}/git/ref/heads/{branch}")
+    require(ref["ref"] == f"refs/heads/{branch}" and ref["object"]["type"] == "commit" and ref["object"]["sha"] == sha,
+            "Locked branch does not point at the reviewed commit")
+
+
 def admit(job, run, sha):
     require(job["status"] == "queued" and job["run_id"] == run["id"], "Job is not queued in this run")
     require(run["repository"]["full_name"] == REPO and run["head_repository"]["full_name"] == REPO,
@@ -96,26 +130,36 @@ def admit(job, run, sha):
     if lane == "probe":
         require(run["event"] == "workflow_dispatch", "Probe requires an operator dispatch")
     else:
-        require(run["event"] == "pull_request" and lane in {"tests", "runtime", "package"},
-                "Only unsigned same-repository PR checks are eligible")
-        prs = run.get("pull_requests") or []
-        require(len(prs) == 1, "Cannot identify a single PR for this job")
-        pr = api(f"repos/{REPO}/pulls/{int(prs[0]['number'])}")
-        require(pr["state"] == "open" and pr["head"]["repo"]["full_name"] == REPO
-                and pr["head"]["sha"] == run["head_sha"] and pr["merge_commit_sha"] == sha,
-                "PR head or test merge commit changed")
+        # Workflows route macOS only from the push that creates the locked PR branch. A pull_request job
+        # cannot reach this workflow-restricted group (its workflow ref is refs/pull/N/merge).
+        require(run["event"] == "push", "Only the locked PR branch push or an operator probe is eligible")
+        require(lane in LANES and run["path"] == LANES[lane] and job.get("name") == PUSH_JOB_NAMES[lane]
+                and job["labels"] == labels and job.get("run_attempt") == run["run_attempt"] and run["head_sha"] == sha,
+                "Unexpected push job, workflow, labels, attempt or SHA")
+        require(run["actor"]["id"] == api("user")["id"], "Only the operator who created this branch may serve its job")
+        check_locked_push(run.get("head_branch") or "", sha)
     return labels[0]
 
 
-def group_for_job():
+def group_for_job(run=None, sha=None, lane=None):
     group, = [g for g in api(f"orgs/{ORG}/actions/runner-groups")["runner_groups"] if g["name"] == GROUP]
     refs = group.get("selected_workflows") or []
     require(group["restricted_to_workflows"] and group["visibility"] == "selected" and refs,
             "Missing workflow or repository restrictions")
+    alias = None
+    if run and run["event"] == "push":
+        branch = run["head_branch"]
+        check_locked_push(branch, sha)
+        alias = f"refs/heads/{branch}"
+        defining_path = ".github/workflows/sandbox-runtime.yml" if lane == "runtime" else LANES[lane]
+        require(f"{REPO}/{defining_path}@{alias}" in refs, "Group does not allow the job definition on the locked branch")
     for ref in refs:
         path, sep, version = ref.partition("@")
+        allowed_alias = alias and version == alias and path in {
+            f"{REPO}/.github/workflows/{name}.yml" for name in ("ci-tests", "ci-desktop-packaging", "sandbox-runtime")
+        }
         require(sep and path in {f"{REPO}/.github/workflows/{f}" for f in WORKFLOWS}
-                and (version == "refs/heads/dev" or re.fullmatch("[0-9a-f]{40}", version)),
+                and (version == "refs/heads/dev" or re.fullmatch("[0-9a-f]{40}", version) or allowed_alias),
                 "Runner group contains an unapproved workflow reference")
     base = f"orgs/{ORG}/actions/runner-groups/{group['id']}"
     repos = api(base + "/repositories")
@@ -133,7 +177,8 @@ def work(job_id, sha):
     job = api(job_path)
     run = api(f"repos/{REPO}/actions/runs/{job['run_id']}")
     label = admit(job, run, sha)
-    group_id = group_for_job()
+    lane = label.rsplit("-", 1)[1]
+    group_id = group_for_job(run, sha, lane)
     require(NET.is_file(), f"Missing root-owned Softnet at {NET}")
     st = NET.stat()
     require(st.st_uid == 0 and st.st_gid == grp.getgrnam("admin").gr_gid and st.st_mode & 0o7777 == 0o4750,
@@ -169,6 +214,7 @@ def work(job_id, sha):
             guest(vm, "/bin/bash", "-c", PREPARE, "guest", str(canary.getsockname()[1]), timeout=450)
         run = api(f"repos/{REPO}/actions/runs/{job['run_id']}")
         require(admit(api(job_path), run, sha) == label, "Job changed during provisioning")
+        require(group_for_job(run, sha, lane) == group_id, "Runner group changed during provisioning")
         jit = api(f"orgs/{ORG}/actions/runners/generate-jitconfig",
                   {"name": vm, "runner_group_id": group_id, "labels": [label], "work_folder": "_work"})
         runner = jit["runner"]["id"]
@@ -184,6 +230,7 @@ def work(job_id, sha):
             result = api(job_path)
         require(result["runner_id"] == runner and result["conclusion"] == "success",
                 f"Check job outcome on GitHub: {result['html_url']}")
+        return vm, result["html_url"]
     finally:
         try:
             if cloned:
@@ -201,16 +248,22 @@ def work(job_id, sha):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("job_id", type=int)
+    p.add_argument("--check-branch", action="store_true", help="Only verify the PR and locked branch before group approval")
+    p.add_argument("job_or_branch", help="Queued GitHub job ID, or the branch name with --check-branch")
     p.add_argument("approved_sha")
     args = p.parse_args()
-    require(args.job_id > 0 and re.fullmatch("[0-9a-f]{40}", args.approved_sha), "A job ID and full SHA are required")
+    require(re.fullmatch("[0-9a-f]{40}", args.approved_sha), "A full SHA is required")
+    if args.check_branch:
+        check_locked_push(args.job_or_branch, args.approved_sha)
+        print(f"Verified refs/heads/{args.job_or_branch} at {args.approved_sha}")
+        sys.exit(0)
+    require(re.fullmatch("[1-9][0-9]*", args.job_or_branch), "A job ID is required")
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     state = Path.home() / "Library/Caches/sk.lawoss.ci"
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (state / "worker.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
-            work(args.job_id, args.approved_sha)
+            work(int(args.job_or_branch), args.approved_sha)
         except RuntimeError as error:
             sys.exit(str(error))

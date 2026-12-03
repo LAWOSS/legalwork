@@ -155,7 +155,8 @@ Rodné číslo, číslo dokladu, trvalý pobyt a dátum narodenia sú v tabuľke
 | `UNKNOWN_VALUE` | hodnota mimo výpočet (`role`, `person_type`, `mode`, `state`, druh udalosti…) — kontroly viazané na pole sa nevykonajú | varovanie |
 | `DEADLINE_PASSED` | lehota v `deadlines` je v minulosti a záznam je stále `active` | varovanie |
 | `L3_LEAK_NAME` | zhoda celého mena v L3 znížená na varovanie politikou kancelárie (`leak_name_severity: warning` + povinný `leak_name_reason`); identifikátory sa takto zmäkčiť nedajú | varovanie |
-| `STANDING_AUTH_INVALID` | poverenie v `okf.config` sa nedá použiť (dátum nie je `RRRR-MM-DD`, `granted_at` po `expires_at`, chýba pole) — zápisy do L1/L3 vyžadujú `--approve-as` | varovanie |
+| `STANDING_AUTH_INVALID` | poverenie v `okf.config` sa nedá prečítať alebo je neúplné; od koord. #115 sa trvalé poverenie aj tak nepoužíva | varovanie |
+| `STANDING_AUTH_DISABLED` | `okf.config` obsahuje trvalé poverenie, ktoré sa od koord. #115 nepoužíva a zápisy do L1/L3 nekryje | varovanie |
 | `CITATION_UNRESOLVED` | `[^id]` v texte bez položky v `sources` — veta vyzerá podložene a nie je | **chyba** |
 | `SOURCE_ID_DUPLICATE` | to isté `id` prameňa dvakrát | **chyba** |
 | `L3_SOURCE_MISSING` | `authority` bez `source`/`verified_via`/`verified_at` — do L3 sa nezapíše ani nevaliduje bez overeného prameňa | **chyba** |
@@ -256,9 +257,10 @@ používateľa; markery sú kanonické.
    do `## History` a aktualizovať `updated`. Diff zahŕňa aj zmenené metadáta.
 2. **Append-only história** — stará história musí byť doslovnou predponou novej.
    Zápisové API odmietne jej prepísanie alebo skrátenie.
-3. **Human gate** — L1 a L3 vyžadujú platné schválenie alebo existujúce trvalé
-   poverenie v jeho rozsahu; mazanie potrebuje výslovné schválenie človeka.
-   CLI zaznamená meno a platný čas schválenia do histórie. Ide o procesnú
+3. **Human gate** — L1, L3 a mazanie vyžadujú schválenie advokáta. CLI ho
+   neprijme z argumentu (`--approve-as`) ani z trvalého poverenia v `okf.config`,
+   zápis len navrhne (koord. #115). Schválenie odovzdáva iba hostiteľ v procese
+   a zápis zaznamená meno a čas schválenia do histórie. Ide o procesnú
    evidenciu, nie autentifikáciu človeka ani kryptografický podpis. Priamy
    editor môže zmeniť súbor mimo brán; agent preto zapisuje cez `okf-memory write`.
 4. **Zákaz úniku L2 → L3** — právny prameň nesmie obsahovať identifikátor
@@ -321,13 +323,9 @@ Overené na vaulte s 88 908 súbormi. Podrobne: [`OBSIDIAN-VAULT.md`](OBSIDIAN-V
 
 ### Keď sa zo zápisu má stať agentná práca
 
-Human gate sa dá **udeliť vopred** namiesto klikania pri každom zázname:
-advokát napíše do `Office/okf.config` trvalé poverenie s menom, rozsahom,
-dôvodom a dátumom konca. Zápisy do jeho `scope` potom prejdú bez `--approve-as`
-a v histórii záznamu sa objaví, že ich kryje poverenie a do kedy platí.
-
-Poverenie **nevypína** mazanie, zákaz úniku do L3 ani atomicitu pravdy —
-schvaľuje zápis, nič iné. Podrobne: [`AGENTNI-ZAPISY.md`](AGENTNI-ZAPISY.md).
+Trvalé poverenie v `Office/okf.config` sa od 1. 12. 2026 (koord. #115) nepoužíva:
+súbor vie zapísať aj agent, takže nie je schválením advokáta. Zápis do L1 a L3
+agent len navrhne. Podrobne: [`AGENTNI-ZAPISY.md`](AGENTNI-ZAPISY.md).
 
 ## Priečinok kancelárie sa volá `Office`
 
@@ -384,7 +382,7 @@ node bin/okf-memory.ts sync     <spis> [--apply]  # projekcia do _STATUS.md, ind
 node bin/okf-memory.ts init     <spis> [--sk] [--apply]
 
 # Zápis záznamu — jediná zápisová hranica pre agenta
-node bin/okf-memory.ts write <spis> --file navrh.md --reason "…" [--apply] [--approve-as "meno"]
+node bin/okf-memory.ts write <spis> --file navrh.md --reason "…" [--apply]   # L1/L3 len náhľad
 
 # Úprava: povinná pôvodná revízia z read, aj pri náhľade bez --apply
 node bin/okf-memory.ts write <spis> --file navrh.md --reason "…" --if-revision <sha256> [--apply]
@@ -422,7 +420,7 @@ delete diff kontroluje pôvodný obsah a vyžaduje výslovné schválenie člove
 
 Chýbajúce `generated`, obyčajné `verified` ani úspešný validátor nie sú potvrdenie
 človekom. `verified[].type` rozlišuje `human` a `machine`; staré overenie bez typu
-sa zobrazuje ako neurčené. Schválenie zápisu alebo trvalé poverenie nie je overenie
+sa zobrazuje ako neurčené. Schválenie zápisu nie je overenie
 obsahu ani potvrdenie lehoty.
 
 Pre potvrdenie konkrétneho termínu vyžaduje kokpit jedno overenie s `type: human`,

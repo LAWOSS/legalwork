@@ -13,7 +13,9 @@ test("dve veľké voľby so zlatým tlačidlom pre pripojenie", () => {
 test("Začať nanovo ukáže oznámenie OKF, ktoré advokát voľbou berie na vedomie", () => {
   const html = renderToStaticMarkup(<FolderChoiceView text={foundText("sk")} busy={false} onConnect={() => undefined} onFresh={() => undefined} />);
   expect(html).toContain("Do priečinka pridám niekoľko pomocných súborov");
-  expect(html).toContain("AGENTS.md, CLAUDE.md, client.md, memory/, _STATUS.md, .opencode/");
+  // Zoznam uvádza všetko, čo šablóna klienta zapíše, vrátane pracovných priečinkov.
+  expect(html).toContain("AGENTS.md, CLAUDE.md, client.md, index.md, MEMORY.md, VSTUPY.md, KOMUNIKACNE-KANALY.md, PRACOVNY-PROFIL.md, memory/, Spisy/");
+  expect(html).toContain("05_Komunikacia/, .opencode/, matter.md, _STATUS.md");
   expect(html).toContain("Priečinok .opencode/");
   expect(html).toContain("Beriem na vedomie a pokračujem");
 });

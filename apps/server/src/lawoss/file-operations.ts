@@ -28,7 +28,7 @@
  */
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { cp, link, lstat, mkdir, readdir, readlink, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { cp, link, lstat, mkdir, readFile, readdir, readlink, rename, rm, unlink, writeFile } from "node:fs/promises";
 import type { Stats } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep, type PlatformPath } from "node:path";
 import { z } from "zod";
@@ -43,10 +43,10 @@ import { ensureWikiAgentToken } from "../wiki/agent-access.js";
 import { createFileOperationSchema, FILE_ROUTE_BODY_BYTES, MAX_CREATE_PLAN_BYTES, prepareNewFile, type CreateFileFormat } from "./file-create.js";
 import { isSensitiveWorkspacePath, resolveWorkspaceFilePath } from "./filesystem-boundary.js";
 import { recordFiledInput, recordTrashedInput, type FiledInput, type RecordedInput } from "./file-operation-inputs.js";
-import { linkableFolders, nestedClientRoots } from "./linked-folders.js";
+import { linkableFolders, nestedClientRoots, officeProfilePath } from "./linked-folders.js";
 import { foldedPath as folded, isPathWithin } from "./path-within.js";
 
-import { planCaseRegistration, registerCaseSchema } from "./register-case.js";
+import { planCaseRegistration, registerCaseSchema, type CaseDefaults } from "./register-case.js";
 
 const path = z.string().min(1).max(4096);
 export const fileOperationSchema = z.discriminatedUnion("operation", [
@@ -352,6 +352,17 @@ async function sameNode(source: string, target: string): Promise<boolean> {
   return a !== null && b !== null && a.dev === b.dev && a.ino === b.ino;
 }
 
+/** Právny poriadok a jazyk z nastavenia praxe; bez profilu karta tieto polia nedostane. */
+async function caseDefaults(config: ServerConfig): Promise<CaseDefaults> {
+  let raw: unknown;
+  try { raw = JSON.parse(await readFile(officeProfilePath(config), "utf8")); } catch { return {}; }
+  if (!raw || typeof raw !== "object") return {};
+  const jurisdiction = "jurisdiction" in raw && (raw.jurisdiction === "sk" || raw.jurisdiction === "cz") ? raw.jurisdiction : undefined;
+  // Šablóny dokumentov sú po slovensky, česky a anglicky; nemecké rozhranie píše dokumenty po anglicky (ako pri novom klientovi).
+  const language = !("language" in raw) ? undefined : raw.language === "sk" || raw.language === "cs" ? raw.language : raw.language === "en" || raw.language === "de" ? "en" : undefined;
+  return { ...(jurisdiction ? { jurisdiction } : {}), ...(language ? { language } : {}) };
+}
+
 /**
  * Validate every operation against the disk as it will look after the earlier operations of the
  * same request: a target that exists (or is already planned) is refused, a missing source too.
@@ -363,16 +374,18 @@ async function planInternal(config: ServerConfig, workspace: WorkspaceInfo, inpu
   const created = new Map<string, "file" | "folder">(), removed = new Set<string>(), pending: Pending = { created, removed };
   const operations: FileOperation[] = [];
   const registered = new Set<string>();
+  let defaults: CaseDefaults | undefined;
   for (const op of requested) {
     if (op.operation !== "register_case") { operations.push(op); continue; }
     const own = roots[0]!;
+    defaults ??= await caseDefaults(config);
     const changes = await planCaseRegistration(op, own.canonical, async path => {
       const target = await locate([own], path, nested, null);
       if (relative(own.canonical, target.canonical) !== relative(own.canonical, path)) {
         throw new ApiError(403, "case_source_alias", "Case registration needs paths inside the client without redirected folders.");
       }
       return target.canonical;
-    });
+    }, defaults);
     for (const change of changes) {
       if (registered.has(change.path)) continue;
       registered.add(change.path);

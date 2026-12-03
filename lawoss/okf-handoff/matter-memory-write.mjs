@@ -15,7 +15,7 @@ const shown = (value) => typeof value === "string" ? value : canonicalValue(valu
 /**
  * LAWOSS (N-A7-10, MČ 23. 10. 2026: zápis s kartou „čo a kam“): zápis jedného záznamu pamäte spisu
  * bez shellu a bez dočasného súboru v priečinku klienta. Ten istý kód ako `okf-memory write`
- * (`writeRecord`), v procese servera; bez `apply` iba náhľad. Meno schvaľujúceho (`--approve-as`)
+ * (`writeRecord`), v procese servera; bez `apply` iba náhľad. Schválenie (`approval`)
  * sem nikdy nejde: hostiteľ zapisuje len to, čo brána pustí bez neho. Hranicu klienta overí volajúci;
  * tu sa odmietne kancelária (jej pamäť čítajú všetci klienti) a priečinok bez karty veci.
  */
@@ -31,6 +31,32 @@ export function writeMatterMemory(directory, text, { reason, expectedRevision, a
     return { code: 1, out: "ODMIETNUTÉ: write uses typed OKF memory, but .lawoss/memory-profile.json is present." };
   }
   return described(writeRecord(directory, text, { reason, expectedRevision, apply }));
+}
+
+/**
+ * Koord. #115 (B): záznam L1 (pravidlo, poučenie) alebo L3 (prameň) z prípadu do kancelárie nad ním, až po karte
+ * advokáta. `approval` odovzdáva len server po schválenej karte s menom z profilu advokáta; bez neho brána zápis
+ * odmietne a náhľad (`apply: false`) ho nepotrebuje. Iná vrstva sa touto cestou nezapíše. Kanceláriu (či je to
+ * kancelária praxe z profilu) a hranicu klienta overí volajúci; brána úniku do L3 sa posudzuje voči prípadu.
+ */
+export function writeOfficeMemory(directory, text, { reason, expectedRevision, apply = false, approval }) {
+  const office = findOfficeDir(directory);
+  if (office && resolve(office) === resolve(directory)) {
+    return { code: 1, out: "ODMIETNUTÉ: name the case the rule or source comes from, not the office itself." };
+  }
+  if (!hasMatterCard(directory)) {
+    return { code: 1, out: "ODMIETNUTÉ: this folder is not a case (no matter.md); name the case the rule or source comes from." };
+  }
+  if (workspaceProfilePresent(directory)) {
+    return { code: 1, out: "ODMIETNUTÉ: write uses typed OKF memory, but .lawoss/memory-profile.json is present." };
+  }
+  let record;
+  try { record = parseRecord(text); }
+  catch (error) { return { code: 2, out: `Návrh sa nedá prečítať: ${error instanceof Error ? error.message : String(error)}` }; }
+  if (record.layer !== "L1" && record.layer !== "L3") {
+    return { code: 1, out: `ODMIETNUTÉ: this path writes only office records in layer L1 or L3; ${record.id} is ${record.layer}.` };
+  }
+  return described(writeRecord(directory, text, { reason, expectedRevision, apply, ...(apply && approval ? { approval } : {}) }));
 }
 
 /** Výsledok `writeRecord` s plánom pre kartu hostiteľa. */

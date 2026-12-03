@@ -9,6 +9,7 @@ import { MARKETPLACE_SNAPSHOT } from "./catalog";
 
 const SERVER_PLUGINS: Readonly<Record<string, string>> = {
   slovlex: "slovlex",
+  kataster_sk: "kataster-sk",
   orsr: "orsr",
   judikaty: "judikaty",
   kalkulacky: "kalkulacky",

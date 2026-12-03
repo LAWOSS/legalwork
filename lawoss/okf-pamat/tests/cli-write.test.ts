@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCli } from "../src/cli.ts";
+import { runAsHost } from "./host-write.ts";
 import { serializeRecord, parseRecord } from "../src/record.ts";
 import { newRecord, MEMORY_DIR, authorize, planWrite, ApprovalRequiredError } from "../src/index.ts";
 import type { OkfRecord } from "../src/record.ts";
@@ -89,30 +90,38 @@ test("write --apply prijme navrh s CRLF z Windows a zapise ho s LF", () => {
 
 // --- human gate ---
 
-test("zapis do L1 bez --approve-as skonci chybou a povie, co chyba", () => {
+test("zapis do L1 bez schvalenia skonci chybou a povie, co chyba", () => {
   const dir = spis();
   const r = runCli(["write", dir, "--file", navrh(dir, poucenie()), "--reason", "povysenie", "--apply"]);
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /--approve-as/);
+  assert.match(r.out, /schválenie advokáta/);
+  assert.match(r.out, /Ukáž návrh advokátovi/);
   assert.equal(pocet(dir), 0, "odmietnutý zápis nesmie nič vytvoriť");
 });
 
-test("zapis do L1 s --approve-as prejde", () => {
+test("#115: --approve-as CLI odmietne aj s menom advokata", () => {
   const dir = spis();
   const r = runCli([
     "write", dir, "--file", navrh(dir, poucenie()), "--reason", "povysenie",
     "--apply", "--approve-as", "JUDr. Vojtěch Říha",
   ]);
-  assert.equal(r.code, 0, r.out);
-  assert.equal(pocet(dir), 1);
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /--approve-as sa už neprijíma/);
+  assert.equal(pocet(dir), 0);
 });
 
-test("schvalenie sa zapise do append-only historie zaznamu", () => {
+test("#115: --approve-as neprejde ani do L2", () => {
   const dir = spis();
-  runCli([
-    "write", dir, "--file", navrh(dir, poucenie()), "--reason", "povysenie z veci Novak",
-    "--apply", "--approve-as", "JUDr. Vojtěch Říha",
-  ]);
+  const r = runCli(["write", dir, "--file", navrh(dir, rozhodnutie()), "--reason", "nove", "--apply", "--approve-as", "x"]);
+  assert.equal(r.code, 2, r.out);
+  assert.equal(pocet(dir), 0);
+});
+
+test("schvalenie hostitela sa zapise do append-only historie zaznamu", () => {
+  const dir = spis();
+  runAsHost([
+    "write", dir, "--file", navrh(dir, poucenie()), "--reason", "povysenie z veci Novak", "--apply",
+  ], "JUDr. Vojtěch Říha");
   const subor = readdirSync(join(dir, MEMORY_DIR)).find((f) => f.startsWith("L-001"));
   assert.ok(subor);
   const ulozeny = parseRecord(readFileSync(join(dir, MEMORY_DIR, subor), "utf8"));
@@ -128,14 +137,13 @@ test("schvalenie sa zapise do append-only historie zaznamu", () => {
 test("audit riadok nenahradi stopu zmeny Pravdy", () => {
   const dir = spis();
   const p = poucenie();
-  runCli(["write", dir, "--file", navrh(dir, p), "--reason", "zalozenie",
-          "--apply", "--approve-as", "JUDr. Vojtěch Říha"]);
+  runAsHost(["write", dir, "--file", navrh(dir, p), "--reason", "zalozenie", "--apply"]);
 
-  // Zmena Pravdy bez pridaného riadku histórie — audit riadok, ktorý CLI
-  // pridáva samo, to nesmie zachrániť.
+  // Zmena Pravdy bez pridaného riadku histórie: audit riadok, ktorý zápis
+  // pridáva sám, to nesmie zachrániť.
   const bezStopy = { ...p, truth: "Uplne inak." };
-  const r = runCli(["write", dir, "--file", navrh(dir, bezStopy), "--reason", "obrat",
-                    "--apply", "--approve-as", "JUDr. Vojtěch Říha", "--if-revision", revision(dir, p.id)]);
+  const r = runAsHost(["write", dir, "--file", navrh(dir, bezStopy), "--reason", "obrat",
+                    "--apply", "--if-revision", revision(dir, p.id)]);
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /Historie|História/);
 });
@@ -208,12 +216,12 @@ test("updating a record requires the exact revision from read", () => {
   const token = revision(dir, original.id);
   assert.equal(runCli(["write", dir, "--file", file, "--reason", "update", "--if-revision", token, "--apply"]).code, 0);
   assert.notEqual(revision(dir, original.id), token);
-  const stale = { ...next, deadlines: ["2026-11-30"], timeline: [...next.timeline, { date: original.updated, text: "ďalší návrh" }] };
+  const stale = { ...next, deadlines: ["2099-12-31"], timeline: [...next.timeline, { date: original.updated, text: "ďalší návrh" }] };
   const result = runCli(["write", dir, "--file", navrh(dir, stale), "--reason", "stale", "--if-revision", token, "--apply"]);
   assert.equal(result.code, 1);
   assert.match(result.out, /revízi|revision/);
   assert.match(runCli(["read", dir]).out, /2026-10-31/);
-  assert.doesNotMatch(runCli(["read", dir]).out, /2026-11-30/);
+  assert.doesNotMatch(runCli(["read", dir]).out, /2099-12-31/);
 });
 
 test("external same-day edit without history is still detected by proposal revision", () => {

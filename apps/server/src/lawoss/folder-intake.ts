@@ -39,7 +39,11 @@ export class FolderIntakes {
   constructor(private config: ServerConfig, private preparation: DocumentPreparation) {}
   close() { for (const job of this.jobs.values()) job.controller.abort(); }
   private scope(workspace: WorkspaceInfo) {
-    return JSON.stringify([workspace.path, workspace.appFiles, this.config.workspaces.map(w => [w.id, w.path])]);
+    // Len to, čo mení výsledok čítania: tento priečinok a pracovné priestory vnorené v ňom. Cudzí pracovný
+    // priestor (wiki, iný klient) ani poradie zoznamu prečítaný priečinok nezneplatnia.
+    const root = foldedPath(workspace.path);
+    const nested = this.config.workspaces.filter(w => w.id !== workspace.id && isPathWithin(root, foldedPath(w.path))).map(w => foldedPath(w.path)).sort();
+    return JSON.stringify([workspace.path, workspace.appFiles, nested]);
   }
   private owned(workspace: WorkspaceInfo) {
     if (this.config.readOnly || !this.config.workspaces.some(w => w.id === workspace.id && w.path === workspace.path) ||
@@ -153,7 +157,10 @@ export class FolderIntakes {
           continue;
         }
         if (!e.isFile() || e.name === indexName) continue;
-        snapshot.files++;
+        // Pomocné súbory, ktoré LAWOSS zapisuje sám (karty, pokyny pre asistenta, pamäť), nie sú dokumenty klienta:
+        // čítajú sa kvôli evidencii, ale nepočítajú sa a v podkladoch sa neukazujú.
+        const helper = card.test(e.name) || instructions.test(e.name) || okfNote.test(e.name) || /^brain\.md$/iu.test(e.name) || /(?:^|\/)memory\//iu.test(path);
+        if (!helper) snapshot.files++;
         const record: IntakeFile = { path, state: "unsupported" };
         if (CORPUS_EXTENSIONS.has(extname(e.name).toLowerCase())) {
           try {
@@ -200,6 +207,8 @@ export class FolderIntakes {
             }
           } catch { signal.throwIfAborted(); record.state = "unreadable"; note(path); }
         }
+        // Zdrojom zaevidovaného prípadu môže byť aj pomocný súbor (index klienta), preto v zozname ostáva označený.
+        if (helper) { snapshot.sources.push({ ...record, helper: true }); continue; }
         if (record.state === "indexed") snapshot.indexed++;
         else if (record.state === "partial") snapshot.partial++;
         else snapshot.skipped++;
@@ -209,7 +218,8 @@ export class FolderIntakes {
     const indexed = new Set(snapshot.sources.filter(f => f.hash).map(f => f.path));
     for (const [key, record] of generated) if (!titles.has(key) && indexed.has(record.source)) titles.set(key, record);
     snapshot.registered = [...generated.keys()].filter(key => titles.has(key)).length;
-    snapshot.cases = [...titles].filter(([key]) => !existing.has(key)).map(([, value]) => value);
+    // Prípad zaevidovaný do vlastného priečinka má kartu pri dokumentoch; ostáva medzi rozpoznanými, nie medzi cudzími kartami.
+    snapshot.cases = [...titles].filter(([key]) => !existing.has(key) || generated.has(key)).map(([, value]) => value);
     const known = (title: string) => titles.has(intakeCaseKey(title)) || recordedNames.has(intakeCaseKey(title)) || existing.has(intakeCaseKey(title));
     const registeredSources = new Set([...generated.values()].map(c => c.source));
     const folders = [...folderCases].filter(([dir, c]) => c.source && !c.explicit && c.title.length <= 180 && !/[\p{Cc}\p{Cf}]/u.test(c.title) && !known(c.title) &&

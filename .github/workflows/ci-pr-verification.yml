@@ -1,0 +1,55 @@
+name: Zdroj povinných macOS kontrol
+
+# PR spúšťa Linux a Windows na hostovaných runneroch. macOS kontroly (`legalwork-tests (macos-15)`,
+# macOS časti Desktop Package Smoke) vzniknú len na pushi zamknutej vetvy `ci/local-macos/pr-N/SHA`,
+# ktorú vytvorí operátor na izolovanom Macu (docs/testing/macos-local-runner.md).
+# Tento job nič nespúšťa. Názvom a súhrnom vysvetlí, prečo povinná macOS kontrola zatiaľ chýba.
+
+on:
+  workflow_call:
+    outputs:
+      mac:
+        description: local pre PR z repozitára LAWOSS do dev, inak fork
+        value: ${{ jobs.select.outputs.mac }}
+
+permissions: {}
+
+jobs:
+  select:
+    strategy:
+      matrix:
+        mac:
+          - >-
+            ${{ github.event_name == 'pull_request' && github.repository == 'Omni-Legal-Products/lawoss' &&
+                github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.base.ref == 'dev' &&
+                github.event.pull_request.head.repo.full_name == github.repository && 'local' || 'fork' }}
+    name: ${{ matrix.mac == 'local' && 'macOS kontroly spustí operátor na izolovanom Macu' || 'macOS kontroly sa pre tento PR lokálne nespúšťajú' }}
+    runs-on: ubuntu-latest
+    outputs:
+      mac: ${{ steps.selection.outputs.mac }}
+    steps:
+      - id: selection
+        env:
+          MAC: ${{ matrix.mac }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          echo "mac=$MAC" >> "$GITHUB_OUTPUT"
+          if [[ "$MAC" == local ]]; then
+            {
+              echo "Povinná kontrola \`legalwork-tests (macos-15)\` čaká na izolovaný Mac. Kým ju operátor nespustí, GitHub ju ukazuje ako očakávanú."
+              echo
+              echo "Operátor po kontrole hlavy spustí zo skontrolovanej kópie:"
+              echo
+              echo "\`python3 scripts/ci/local-mac/serve-pr.py $PR $HEAD_SHA\`"
+              echo
+              echo "Výsledok vznikne na vetve \`ci/local-macos/pr-$PR/$HEAD_SHA\`. Na hostovaný macOS runner sa nečaká."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "Tento PR nie je z repozitára LAWOSS do \`dev\`. Kód z forku sa na lokálnom Macu nespúšťa."
+              echo
+              echo "Povinná kontrola \`legalwork-tests (macos-15)\` preto ostane chýbať. Po kontrole kódu môže správca preniesť commity do vetvy v LAWOSS a otvoriť z nej nový PR."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

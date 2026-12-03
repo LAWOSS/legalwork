@@ -30,11 +30,6 @@ export function MemoryWriteNotice({ proposal }: { proposal: MemoryWriteProposal 
           <span className="font-medium">{t("lawoss.lite.memory_write_reason")}:</span> {proposal.reason}
         </div>
       ) : null}
-      {proposal.approvedBy ? (
-        <div className="mt-1">
-          <span className="font-medium">{t("lawoss.lite.memory_write_approved_by")}:</span> {proposal.approvedBy}
-        </div>
-      ) : null}
       <div className="mt-2">
         {proposal.apply ? t("lawoss.lite.memory_write_apply") : t("lawoss.lite.memory_write_preview")}
       </div>

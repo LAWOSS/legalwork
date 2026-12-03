@@ -1,9 +1,9 @@
 /**
- * Trvalé poverenie — advokát vypína potvrdzovanie jednotlivých zápisov.
+ * Trvalé poverenie v `Office/okf.config` sa od koord. #115 nepoužíva.
  *
- * Testy držia hlavne to, čo poverenie **nesmie** vypnúť: mazanie, únik
- * klientskych údajov do L3 a atomicitu Pravdy s Históriou. Poverenie je
- * schválenie udelené vopred, nie vypnutá brána.
+ * Súbor vie zapísať aj agent (v YOLO bez karty), takže poverenie nie je
+ * schválenie advokáta. Zápis do L1/L3 nekryje a `validate` to povie nahlas.
+ * Schválenie odovzdáva len hostiteľ v procese (`writeRecord(…, { approval })`).
  */
 
 import { test } from "node:test";
@@ -11,10 +11,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runCli } from "../src/cli.ts";
+import { runCli, writeRecord } from "../src/cli.ts";
 import { serializeRecord, parseRecord } from "../src/record.ts";
+import type { Approval } from "../src/write.ts";
 import {
-  newRecord, planWrite, applyRecordWrite, standingApproval, readStandingAuthorization, STANDING,
+  newRecord, planWrite, applyRecordWrite,
   MEMORY_DIR, OFFICE_DIR, CONFIG_FILE, LeakBlockedError, ApprovalRequiredError,
 } from "../src/index.ts";
 import type { OkfRecord } from "../src/record.ts";
@@ -61,97 +62,73 @@ function navrh(dir: string, r: OkfRecord): string {
 const pocet = (dir: string) =>
   readdirSync(join(dir, MEMORY_DIR)).filter((f) => f.endsWith(".md")).length;
 
-// --- bez poverenia brána drží ---------------------------------------------
+const HOST: Approval = { by: "JUDr. Vojtěch Říha, Ph.D.", at: "2026-12-01T10:00:00.000Z" };
 
-test("bez konfigu zostava brana zapnuta", () => {
+// --- poverenie zápis nekryje ---------------------------------------------
+
+test("bez konfigu CLI zapis do L1 odmietne", () => {
   const { spis } = kancelaria();
   const r = runCli(["write", spis, "--file", navrh(spis, poucenie()), "--reason", "x", "--apply"]);
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /--approve-as/);
+  assert.match(r.out, /schválenie advokáta/);
   assert.equal(pocet(spis), 0);
 });
 
-test("neuplne poverenie nie je poverenie", () => {
-  for (const chyba of ["standing_authorization", "expires_at", "reason", "scope"]) {
-    const config = PLATNE.split("\n").filter((l) => !l.startsWith(`${chyba}:`)).join("\n");
-    const { root, spis } = kancelaria(config);
-    assert.equal(
-      readStandingAuthorization(join(root, OFFICE_DIR)), undefined,
-      `bez ${chyba} sa poverenie nesmie uznať`,
-    );
-    const r = runCli(["write", spis, "--file", navrh(spis, poucenie()), "--reason", "x", "--apply"]);
-    assert.equal(r.code, 1, `${chyba}: ${r.out}`);
-  }
-});
-
-// --- s platným poverením zápis prejde --------------------------------------
-
-test("platne poverenie pusti zapis do L1 bez --approve-as", () => {
+test("#115: platne poverenie v okf.config zapis do L1 nepusti", () => {
   const { root, spis } = kancelaria(PLATNE);
   const r = runCli(["write", spis, "--file", navrh(spis, poucenie()), "--reason", "poučenie z veci", "--apply"]);
-  assert.equal(r.code, 0, r.out);
-  // Poučenie je L1 — patrí kancelárii, nie spisu, z ktorého vzniklo.
-  assert.equal(pocet(join(root, OFFICE_DIR)), 1);
+  assert.equal(r.code, 1, r.out);
+  assert.doesNotMatch(r.out, /schválil/);
+  assert.equal(pocet(join(root, OFFICE_DIR)), 0);
   assert.equal(pocet(spis), 0);
 });
 
-test("audit riadok pomenuje poverenie, nie agenta", () => {
+test("#115: dry-run pri poverení nehovorí, ze zapis kryje", () => {
+  const { spis } = kancelaria(PLATNE);
+  const r = runCli(["write", spis, "--file", navrh(spis, poucenie()), "--reason", "x"]);
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /trvalé poverenie/);
+  assert.match(r.out, /Ukáž návrh advokátovi/);
+  assert.equal(pocet(spis), 0, "náhľad nesmie nič zapísať");
+});
+
+test("#115: kniznica bez schvalenia L1 nezapise ani pri platnom poverení", () => {
   const { root, spis } = kancelaria(PLATNE);
-  runCli(["write", spis, "--file", navrh(spis, poucenie()), "--reason", "poučenie z veci Novák", "--apply"]);
+  assert.throws(() => applyRecordWrite(join(root, OFFICE_DIR), planWrite(undefined, poucenie(), "x"), undefined), ApprovalRequiredError);
+  assert.equal(pocet(spis), 0);
+});
+
+// --- schválenie hostiteľa v procese ------------------------------------------
+
+test("hostitel so schvalenim zapise L1 do kancelarie a audit nesie jeho meno", () => {
+  const { root, spis } = kancelaria();
+  const r = writeRecord(spis, serializeRecord(poucenie()), { reason: "poučenie z veci Novák", apply: true, approval: HOST });
+  assert.equal(r.code, 0, r.out);
   const office = join(root, OFFICE_DIR);
+  assert.equal(pocet(office), 1);
   const subor = readdirSync(join(office, MEMORY_DIR)).find((f) => f.startsWith("L-001"));
   assert.ok(subor);
   const audit = parseRecord(readFileSync(join(office, MEMORY_DIR, subor), "utf8")).timeline.at(-1);
   assert.ok(audit);
-  assert.match(audit.text, /JUDr\. Vojtěch Říha, Ph\.D\./);
-  assert.match(audit.text, /trvalé poverenie do 2026-12-31/);
+  assert.match(audit.text, /schválil JUDr\. Vojtěch Říha, Ph\.D\./);
   assert.match(audit.text, /poučenie z veci Novák/);
 });
 
-test("dry-run povie, ze poverenie zapis kryje", () => {
-  const { spis } = kancelaria(PLATNE);
-  const r = runCli(["write", spis, "--file", navrh(spis, poucenie()), "--reason", "x"]);
-  assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /trvalé poverenie/);
-  assert.equal(pocet(spis), 0, "náhľad nesmie nič zapísať");
-});
-
-// --- hranice poverenia -----------------------------------------------------
-
-test("prepadnute poverenie neplati", () => {
-  const { spis } = kancelaria(PLATNE.replace("2026-12-31", "2026-09-05"));
-  const r = runCli(["write", spis, "--file", navrh(spis, poucenie()), "--reason", "x", "--apply"]);
-  assert.equal(r.code, 1, r.out);
-  assert.equal(pocet(spis), 0);
-});
-
-test("vrstva mimo scope poverenim krytá nie je", () => {
-  const { spis } = kancelaria(PLATNE.replace("scope: [L1, L3]", "scope: [L3]"));
-  const r = runCli(["write", spis, "--file", navrh(spis, poucenie()), "--reason", "x", "--apply"]);
-  assert.equal(r.code, 1, r.out);
-});
-
-test("mazanie poverenie nekryje nikdy — je nezvratne", () => {
-  const { root, spis } = kancelaria(PLATNE);
+test("mazanie bez schvalenia neprejde", () => {
+  const { root, spis } = kancelaria();
   const office = join(root, OFFICE_DIR);
   const p = poucenie();
-  runCli(["write", spis, "--file", navrh(spis, p), "--reason", "založenie", "--apply"]);
+  assert.equal(writeRecord(spis, serializeRecord(p), { reason: "založenie", apply: true, approval: HOST }).code, 0);
   assert.equal(pocet(office), 1);
-
-  const zmazanie = planWrite(p, undefined, "duplicita");
-  assert.equal(
-    standingApproval(office, zmazanie), undefined,
-    "poverenie sa nesmie vzťahovať na mazanie",
-  );
-  assert.throws(() => applyRecordWrite(office, zmazanie, undefined), ApprovalRequiredError);
+  const zapisany = readStoreRecord(office);
+  assert.throws(() => applyRecordWrite(office, planWrite(zapisany, undefined, "duplicita"), undefined), ApprovalRequiredError);
   assert.equal(pocet(office), 1, "záznam nesmie zmiznúť");
-  assert.ok(readStandingAuthorization(join(root, OFFICE_DIR)), "poverenie pritom platí");
 });
 
-// --- čo poverenie NESMIE vypnúť -------------------------------------------
+// --- čo ani schválenie NESMIE vypnúť -----------------------------------------
 
-test("poverenie neotvara cestu klientskym udajom do L3", () => {
-  const { spis } = kancelaria(PLATNE);
+test("schvalenie neotvara cestu klientskym udajom do L3", () => {
+  const { spis } = kancelaria();
   const subjekt = newRecord({
     id: "S-001", type: "subject", jurisdiction: "cz",
     title: "Gh Real Estate s.r.o.", description: "protistrana",
@@ -168,38 +145,42 @@ test("poverenie neotvara cestu klientskym udajom do L3", () => {
     truth: "Vec spoločnosti s IČO 29139643.",
     timeline: [{ date: "2026-09-02", text: "z" }],
   });
-  // Knižnica si o poverenie musí povedať (G1.2) — a ani potom nesmie prejsť únik.
   assert.throws(
-    () => applyRecordWrite(spis, planWrite(undefined, pramen, "veta"), STANDING),
+    () => applyRecordWrite(spis, planWrite(undefined, pramen, "veta"), HOST),
     LeakBlockedError,
-    "poverenie schvaľuje zápis, nie únik údajov",
+    "schválenie pokrýva zápis, nie únik údajov",
   );
 });
 
-test("poverenie neoslabuje atomicitu Pravdy a Historie", () => {
-  const { spis } = kancelaria(PLATNE);
+test("schvalenie neoslabuje atomicitu Pravdy a Historie", () => {
+  const { spis } = kancelaria();
   const p = poucenie();
-  runCli(["write", spis, "--file", navrh(spis, p), "--reason", "založenie", "--apply"]);
+  assert.equal(writeRecord(spis, serializeRecord(p), { reason: "založenie", apply: true, approval: HOST }).code, 0);
 
   const bezStopy = { ...p, truth: "Úplne inak." };
   const token = /Revision L-001: ([a-f0-9]{64})/.exec(runCli(["read", spis]).out)?.[1];
   assert.ok(token);
-  const r = runCli(["write", spis, "--file", navrh(spis, bezStopy), "--reason", "obrat", "--apply", "--if-revision", token]);
+  const r = writeRecord(spis, serializeRecord(bezStopy), { reason: "obrat", apply: true, approval: HOST, expectedRevision: token });
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /Historie|História/);
 });
 
-// --- prepadnutie sa nesmie prejaviť ako porucha ----------------------------
+// --- validate povie, že poverenie neplatí ------------------------------------
 
-test("validate ohlasi prepadnute poverenie", () => {
-  const { spis } = kancelaria(PLATNE.replace("2026-12-31", "2026-09-05"));
+test("#115: validate ohlasi, ze poverenie sa nepouziva", () => {
+  const { spis } = kancelaria(PLATNE);
   const r = runCli(["validate", spis]);
-  assert.match(r.out, /STANDING_AUTH_EXPIRED/);
-  assert.match(r.out, /2026-09-05/);
-  assert.equal(r.code, 0, "uplynutie lehoty je varovanie, nie chyba");
+  assert.match(r.out, /STANDING_AUTH_DISABLED/);
+  assert.equal(r.code, 0, "je to varovanie, nie chyba");
 });
 
-test("platne poverenie validate nekomentuje", () => {
-  const { spis } = kancelaria(PLATNE);
+test("bez poverenia validate nic nehlasi", () => {
+  const { spis } = kancelaria();
   assert.doesNotMatch(runCli(["validate", spis]).out, /STANDING_AUTH/);
 });
+
+function readStoreRecord(office: string): OkfRecord {
+  const subor = readdirSync(join(office, MEMORY_DIR)).find((f) => f.startsWith("L-001"));
+  assert.ok(subor);
+  return parseRecord(readFileSync(join(office, MEMORY_DIR, subor), "utf8"));
+}

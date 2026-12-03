@@ -71,7 +71,13 @@ type Tokens = { access: string; refresh: string; expires: number };
 
 async function tokenRequest(body: Json, failure: string): Promise<Tokens> {
   const response = await fetch(TOKEN_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!response.ok) throw new Error(`${failure} (HTTP ${response.status}).`);
+  if (!response.ok) {
+    // Dôvod odmietnutia patrí do logu enginu: bez neho sa nedá rozlíšiť limit požiadaviek od odmietnutia klienta.
+    // Telo chybovej odpovede neobsahuje tokeny; skráti sa a dlhé reťazce sa pre istotu zamaskujú.
+    const retry = response.headers.get("retry-after");
+    const detail = (await response.text().catch(() => "")).replace(/[A-Za-z0-9_-]{24,}/gu, "[…]").replace(/\s+/gu, " ").slice(0, 300);
+    throw new Error(`${failure} (HTTP ${response.status}${retry ? `, retry-after ${retry}` : ""})${detail ? `: ${detail}` : "."}`);
+  }
   const json: unknown = await response.json();
   if (!isRecord(json) || typeof json.access_token !== "string" || typeof json.refresh_token !== "string" || typeof json.expires_in !== "number")
     throw new Error(`${failure}: Anthropic returned an incomplete token.`);

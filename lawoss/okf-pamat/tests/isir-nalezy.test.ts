@@ -11,6 +11,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, exist
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCli } from "../src/cli.ts";
+import { runAsHost } from "./host-write.ts";
 import { serializeRecord, parseRecord } from "../src/record.ts";
 import { newRecord, validateStore, applyRecordWrite, planWrite, LeakBlockedError,
   MEMORY_DIR, OFFICE_DIR, CONFIG_FILE, STATUS_FILE } from "../src/index.ts";
@@ -31,7 +32,7 @@ function kancelaria(): { root: string; klient: string; spis: string } {
   const root = mkdtempSync(join(tmpdir(), "okf-isir-"));
   mkdirSync(join(root, OFFICE_DIR, MEMORY_DIR), { recursive: true });
   writeFileSync(join(root, OFFICE_DIR, CONFIG_FILE),
-    "client_path: AK/*/*\nstanding_authorization: VŘ\ngranted_at: 2026-09-03\nexpires_at: 2026-12-31\nscope: [L1, L3]\nreason: test\n");
+    "client_path: AK/*/*\n");
   const klient = join(root, "AK", "V", "Vzorový Petr");
   const spis = join(klient, "2024 INS 99901");
   mkdirSync(join(klient, MEMORY_DIR), { recursive: true });
@@ -40,7 +41,7 @@ function kancelaria(): { root: string; klient: string; spis: string } {
 }
 function zapis(dir: string, r: OkfRecord): string {
   const f = join(dir, `navrh-${r.id}.md`); writeFileSync(f, serializeRecord(r));
-  const res = runCli(["write", dir, "--file", f, "--reason", "x", "--apply"]);
+  const res = runAsHost(["write", dir, "--file", f, "--reason", "x", "--apply"]);
   assert.equal(res.code, 0, res.out);
   return res.out;
 }
@@ -123,7 +124,7 @@ test("presmerovanie do kancelarie branu uniku neoslepi", () => {
   runCli(["init", spis, "--cz", "--apply"]);
   writeFileSync(join(klient, MEMORY_DIR, "S-001-x.md"), serializeRecord(rec("S-001", "subject", "Vzor Alfa s.r.o.", { role: "client", person_type: "legal_person", registry_id: "12345678" })));
   const f = join(spis, "navrh.md"); writeFileSync(f, serializeRecord(rec("A-001", "authority", "Veta", { truth: "Ve věci IČO 12345678." })));
-  const r = runCli(["write", spis, "--file", f, "--reason", "x", "--apply"]);
+  const r = runAsHost(["write", spis, "--file", f, "--reason", "x", "--apply"]);
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /12345678/);
 });
@@ -165,7 +166,7 @@ test("druhe A-001 z inej veci sa nezamieňa za prepis prveho — navrhne volne i
   runCli(["init", ina, "--cz", "--apply"]);
   const f = join(ina, "navrh.md");
   writeFileSync(f, serializeRecord(rec("A-001", "authority", "Zrušenie konkursu § 308", { created: "2026-09-03", updated: "2026-09-03" })));
-  const r = runCli(["write", ina, "--file", f, "--reason", "x", "--apply"]);
+  const r = runAsHost(["write", ina, "--file", f, "--reason", "x", "--apply"]);
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /patrí inému záznamu/);
   assert.match(r.out, /Lehota § 198 IZ/);
@@ -193,7 +194,7 @@ test("uprava toho isteho pramena z inej veci prejde — created sedi", () => {
   const f = join(ina, "navrh.md"); writeFileSync(f, serializeRecord(p2));
   const revision = /Revision A-001: ([a-f0-9]{64})/.exec(runCli(["read", ina]).out)?.[1];
   assert.ok(revision);
-  const r = runCli(["write", ina, "--file", f, "--reason", "x", "--if-revision", revision, "--apply"]);
+  const r = runAsHost(["write", ina, "--file", f, "--reason", "x", "--if-revision", revision, "--apply"]);
   assert.equal(r.code, 0, r.out);
   assert.equal(readdirSync(join(root, OFFICE_DIR, MEMORY_DIR)).filter((x) => x.startsWith("A-")).length, 1);
 });

@@ -147,6 +147,15 @@ test("canonical validator exposes a broken related link with its source file and
   expect(buildCockpit(out, MATTER, TODAY)?.okfValid).toBe(false);
 });
 
+test("strany uvedené menom v zázname spisu sa na stránke prípadu ukážu, odkazy na subjekty sa nezdvoja", async () => {
+  const out = await readWorkspaceMemory(fakeClient({
+    [`${MATTER}/matter.md`]: "---\ntype: spis\ntitle: Úhrada dodávok\n---\n",
+    [`${MATTER}/memory/M-001.md`]: record("M-001", "matter", 'parties: ["S-001", "SYN Partner 001, s. r. o.", "subject S-001"]\n'),
+    [`${MATTER}/memory/S-001.md`]: record("S-001", "subject", "role: client\n"),
+  }), "ws", TODAY);
+  expect(buildCockpit(out, MATTER, TODAY)?.parties.map((p) => p.name)).toEqual(["SYN Partner 001, s. r. o.", "subject S-001"]);
+});
+
 test("inherited client intake stays pending with client scope instead of becoming matter-owned", async () => {
   const client = "AK/N/Novák Jan";
   const out = await readWorkspaceMemory(fakeClient({
@@ -477,7 +486,7 @@ test("klient s kartou ostáva klientom aj bez vecí; s vecami sa nezdvojí (D1 2
     "Klienti/Novák/client.md": "---\ntitle: Novák Jan\n---\n",
     "Klienti/Novák/Spisy/A/matter.md": "---\ntitle: Vec A\n---\n",
   }), "ws", TODAY);
-  expect(out.clients).toEqual([
+  expect(out.clients.map(({ card: _card, ...client }) => client)).toEqual([
     { path: "Klienti/Novák", title: "Novák Jan" },
     { path: "Klienti/Prázdny", title: "Prázdny klient s. r. o." },
   ]);
@@ -488,7 +497,7 @@ test("klient s kartou ostáva klientom aj bez vecí; s vecami sa nezdvojí (D1 2
 
 test("klient v koreni priečinka bez vecí: jedna skupina s názvom z karty", async () => {
   const out = await readWorkspaceMemory(fakeClient({ "client.md": "---\ntitle: Koreňový klient\n---\n", "00_Inbox/.keep": "" }), "ws", TODAY);
-  expect(out.clients).toEqual([{ path: "", title: "Koreňový klient" }]);
+  expect(out.clients.map(({ card: _card, ...client }) => client)).toEqual([{ path: "", title: "Koreňový klient" }]);
   expect(groupByClient(out.matters, out.inputs, out.clients)).toEqual([{ key: "client:", client: "Koreňový klient", matters: [] }]);
 });
 
@@ -537,6 +546,38 @@ test("#431: pri Spisy/ (aj prázdnom z pomocných súborov) je vedľa neho príp
     "M003 Vysporiadanie odchádzajúceho spoločníka", "Nájom haly",
     "Spisy/M001 Úhrada dodávok riadiacich jednotiek", "Spisy/M002 Vady rekonštrukcie výrobnej haly",
   ]);
+});
+
+test("staršia evidencia pomenovaného priečinka v Spisy/ zobrazí prípad raz; priečinok s vlastnou kartou ostáva", async () => {
+  const registered = (title: string, folder: string) =>
+    `---\ntype: spis\nregistration_id: "a1b2c3"\ntitle: "${title}"\nsource: "${folder}/Podklady.pdf"\n---\n`;
+  const out = await readWorkspaceMemory(fakeClient({
+    "client.md": "---\ntitle: SYN Tatran Automatika\n---\n",
+    "M001 Úhrada dodávok/Podklady.pdf": "%PDF",
+    "Spisy/spis-m001-uhrada-dodavok-1a2b3c/matter.md": registered("M001 Úhrada dodávok", "M001 Úhrada dodávok"),
+    // Priečinok s vlastnou kartou je samostatný prípad aj vtedy, keď naň staršia karta ukazuje.
+    "M002 Vady haly/matter.md": "---\ntype: spis\ntitle: M002 Vady haly\n---\n",
+    "M002 Vady haly/Podklady.pdf": "%PDF",
+    "Spisy/spis-m002-vady-haly-4d5e6f/matter.md": registered("M002 Vady haly", "M002 Vady haly"),
+    // Karta bez `registration_id` nič neskrýva.
+    "M003 Spoločník/Zapis.rtf": "",
+    "Spisy/M003 kópia/matter.md": "---\ntype: spis\ntitle: M003 kópia\nsource: \"M003 Spoločník/Zapis.rtf\"\n---\n",
+  }), "ws", TODAY);
+  expect(out.matters.map((m) => m.path).sort()).toEqual([
+    "M002 Vady haly", "M003 Spoločník", "Spisy/M003 kópia",
+    "Spisy/spis-m001-uhrada-dodavok-1a2b3c", "Spisy/spis-m002-vady-haly-4d5e6f",
+  ]);
+  expect(out.matters.find((m) => m.path === "Spisy/spis-m001-uhrada-dodavok-1a2b3c")?.title).toBe("M001 Úhrada dodávok");
+});
+
+test("staršia evidencia skryje len priečinok toho istého klienta", async () => {
+  const out = await readWorkspaceMemory(fakeClient({
+    "A/client.md": "---\ntitle: Klient A\n---\n",
+    "A/Spisy/spis-m001-x/matter.md": "---\ntype: spis\nregistration_id: \"x\"\ntitle: M001 Spor\nsource: \"M001 Spor/a.pdf\"\n---\n",
+    "B/client.md": "---\ntitle: Klient B\n---\n",
+    "B/M001 Spor/a.pdf": "%PDF",
+  }), "ws", TODAY);
+  expect(out.matters.map((m) => m.path).sort()).toEqual(["A/Spisy/spis-m001-x", "B/M001 Spor"]);
 });
 
 test("#431: pri Veci/ platí to isté; bez Spisy/ a Veci/ ostáva heuristika názvu (staré ploché usporiadanie)", async () => {
@@ -605,7 +646,7 @@ test("N-A4-4: vnorený klient s vlastnou kartou nie je prípadom vonkajšieho kl
   }), "ws", TODAY);
   // #431: „M001 Spor o dielo“ má kód, ostáva prípadom aj vedľa Spisy/; „C099 …“ s kódom iného klienta nie.
   expect(out.matters.map((m) => m.path).sort()).toEqual(["M001 Spor o dielo", "Spisy/M002 Nájom"]);
-  expect(out.clients).toEqual([{ path: "", title: "SYN Hron, a. s." }]);
+  expect(out.clients.map(({ card: _card, ...client }) => client)).toEqual([{ path: "", title: "SYN Hron, a. s." }]);
   expect(groupByClient(out.matters, out.inputs, out.clients).map((g) => [g.client, g.matters.length])).toEqual([["SYN Hron, a. s.", 2]]);
   // Vnorený klient otvorený priamo ostáva klientom so svojimi prípadmi.
   const own = await readWorkspaceMemory(fakeClient({
